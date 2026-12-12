@@ -1,0 +1,52 @@
+{
+  "name": "model-x-ray",
+  "version": "0.1.0",
+  "description": "Probe an OpenAI-compatible endpoint in agent shape: tool-call streaming, tool_choice, json_schema, reasoning separation, usage accounting, and error semantics. Offline-verifiable, stdlib only.",
+  "type": "module",
+  "main": "xray/core.mjs",
+  "bin": {
+    "model-x-ray": "xray/core.mjs"
+  },
+  "exports": {
+    ".": "./xray/core.mjs",
+    "./mock": "./xray/mock-server.mjs"
+  },
+  "files": [
+    "xray/core.mjs",
+    "xray/mock-server.mjs",
+    "xray/matrix.mjs",
+    "docs/findings.md",
+    "README.md",
+    "DISCLAIMER.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node tests/xray_test.mjs",
+    "xray": "node xray/core.mjs",
+    "mock": "node xray/mock-server.mjs",
+    "matrix": "node xray/matrix.mjs",
+    "test:counts": "node scripts/count-checks.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "openai-compatible",
+    "function-calling",
+    "tool-calls",
+    "conformance",
+    "llm",
+    "agent",
+    "sse",
+    "diagnostics"
+  ],
+  "author": "foxsave1015",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/foxsave1015/model-x-ray.git"
+  },
+  "homepage": "https://github.com/foxsave1015/model-x-ray#readme",
+  "dependencies": {},
+  "devDependencies": {}
+}

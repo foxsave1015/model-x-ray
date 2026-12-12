@@ -1,0 +1,187 @@
+// Mock OpenAI-compatible servers, one profile per documented real-world failure mode.
+//
+//   node mock-server.mjs --profile broken-index --port 0
+//
+// Why this file exists: an endpoint conformance checker is worthless unless it demonstrably detects the
+// defects it claims to. Running it only against a correct server proves nothing, and testing against the
+// real internet is neither reproducible nor polite. So every known bad shape gets a profile here, and the
+// test suite asserts the checker turns red on exactly that profile - offline, deterministic, in CI.
+//
+// The profiles are transcribed from bug reports in the wild, cited in each entry:
+//   broken-index     tool_calls[].index starts at 1 instead of 0        (apache/maka PR #1971)
+//   leaky-args       tool arguments partly emitted as message content   (MiniMax/GLM chat-template reports)
+//   no-done          stream never terminates with `data: [DONE]`        (Ollama-family reports)
+//   swallowed-reasoning  reasoning text in content, empty answer        (reasoning models with no budget)
+//   no-usage         usage omitted on both paths                       (several gateways)
+//   fake-ok-error    200 + empty choices on an unknown model            (proxy swallowing upstream errors)
+//   strict-good      a fully conforming server, the control that must pass
+import http from 'node:http'
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+const sse = (res, obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`)
+
+const PROFILES = {
+  'strict-good': {
+    about: 'a conforming server: this is the control that must pass every check',
+    bug: null,
+  },
+  'broken-index': {
+    about: 'streamed tool_calls carry index starting at 1, so every tool call fails downstream',
+    bug: 'index-base-1',
+  },
+  'leaky-args': {
+    about: 'part of the tool arguments leaks into delta.content while tool_calls stream',
+    bug: 'args-in-content',
+  },
+  'no-done': {
+    about: 'the stream ends without the `data: [DONE]` sentinel',
+    bug: 'missing-done-sentinel',
+  },
+  'swallowed-reasoning': {
+    about: 'reasoning text is placed in content and the real answer is empty',
+    bug: 'reasoning-into-content',
+  },
+  'no-usage': {
+    about: 'usage is omitted from both streaming and non-streaming responses',
+    bug: 'missing-usage',
+  },
+  'fake-ok-error': {
+    about: 'an unknown model returns HTTP 200 with empty choices instead of an error',
+    bug: 'error-swallowed',
+  },
+  'single-call-only': {
+    about: 'parallel tool calls collapse: only the first call is ever emitted',
+    bug: 'parallel-calls-dropped',
+  },
+  'ignores-tool-choice': {
+    about: 'tool_choice=required is ignored and a prose answer is returned instead',
+    bug: 'tool-choice-ignored',
+  },
+  'ignores-json-schema': {
+    about: 'response_format json_schema is ignored; the body is markdown prose',
+    bug: 'json-schema-ignored',
+  },
+}
+
+const TOOL_ARGS = JSON.stringify({ city: '杭州', days: 3 })
+
+function toolCallStream(res, { indexBase = 0, leak = false, singleOnly = false }) {
+  const idA = 'call_alpha'
+  const idB = 'call_beta'
+  sse(res, { choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: indexBase, id: idA, type: 'function', function: { name: 'weather', arguments: '' } }] }, finish_reason: null }] })
+  sse(res, { choices: [{ index: 0, delta: { tool_calls: [{ index: indexBase, function: { arguments: TOOL_ARGS.slice(0, 10) } }] } }] })
+  if (leak) sse(res, { choices: [{ index: 0, delta: { content: '{"city":' } }] })
+  sse(res, { choices: [{ index: 0, delta: { tool_calls: [{ index: indexBase, function: { arguments: TOOL_ARGS.slice(10) } }] } }] })
+  if (!singleOnly) {
+    sse(res, { choices: [{ index: 0, delta: { tool_calls: [{ index: indexBase + 1, id: idB, type: 'function', function: { name: 'calendar', arguments: '{"when":"tomorrow"}' } }] } }] })
+  }
+  sse(res, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 12, total_tokens: 32 } })
+}
+
+export function createServer(profile = 'strict-good') {
+  const spec = PROFILES[profile] ?? PROFILES['strict-good']
+  const server = http.createServer(async (req, res) => {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const body = (() => { try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } catch { return {} } })()
+    const model = String(body.model || '')
+    const url = new URL(req.url, 'http://localhost')
+
+    if (url.pathname === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model', object: 'model', owned_by: 'mock' }] }))
+    }
+
+    if (url.pathname !== '/v1/chat/completions') {
+      res.writeHead(404, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { message: 'no such route', type: 'invalid_request' } }))
+    }
+
+    // the error path: unknown model
+    if (model === 'definitely-not-a-model') {
+      if (spec.bug === 'error-swallowed') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        return res.end(JSON.stringify({ choices: [], usage: null }))
+      }
+      res.writeHead(404, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { message: `model ${model} not found`, type: 'invalid_request_error', code: 'model_not_found' } }))
+    }
+
+    // the tool_choice contract, for both modes: a mock that ignores it cannot test a checker that reads it
+    const wantsToolCall = (body.messages ?? []).some(m => (String(m.content ?? '')).includes('TRIGGER_TOOLCALL'))
+    const toolChoice = body.tool_choice
+    const emitToolCall = wantsToolCall && toolChoice !== 'none' && !(toolChoice === 'required' && spec.bug === 'tool-choice-ignored')
+    const proseInsteadOfCall = wantsToolCall && toolChoice === 'required' && spec.bug === 'tool-choice-ignored'
+
+    // json_schema: the control must answer with conforming JSON, the bad profile with fenced prose
+    if (body.response_format?.type === 'json_schema') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      const content = spec.bug === 'json-schema-ignored'
+        ? '```json\n{"name": "x"}\n```'
+        : JSON.stringify({ city: '杭州', temp: 21 })
+      return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 9, total_tokens: 14 } }))
+    }
+
+    if (!body.stream) {
+      if (proseInsteadOfCall) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '杭州今天 21 度。' }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 } }))
+      }
+      if (emitToolCall) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        const calls = spec.bug === 'parallel-calls-dropped'
+          ? [{ id: 'call_alpha', type: 'function', function: { name: 'weather', arguments: TOOL_ARGS } }]
+          : [{ id: 'call_alpha', type: 'function', function: { name: 'weather', arguments: TOOL_ARGS } }, { id: 'call_beta', type: 'function', function: { name: 'calendar', arguments: '{"when":"tomorrow"}' } }]
+        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: null, tool_calls: calls }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 12, total_tokens: 32 } }))
+      }
+      if (spec.bug === 'reasoning-into-content') {
+        // the non-streaming shape of the same bug: chain of thought lands in content, the answer is gone
+        res.writeHead(200, { 'content-type': 'application/json' })
+        return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'stop' }], usage: { prompt_tokens: 11, completion_tokens: 40, total_tokens: 51 } }))
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({
+        choices: [{ index: 0, message: { role: 'assistant', content: '你好,世界' }, finish_reason: 'stop' }],
+        usage: spec.bug === 'missing-usage' ? undefined : { prompt_tokens: 11, completion_tokens: 6, total_tokens: 17 },
+      }))
+    }
+
+    // streaming path
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+    const usage = spec.bug === 'missing-usage' ? undefined : { prompt_tokens: 11, completion_tokens: 6, total_tokens: 17 }
+    if (proseInsteadOfCall) {
+      sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '我可以直接回答你。' }, finish_reason: 'stop' }] })
+      if (usage) sse(res, { usage })
+      if (spec.bug !== 'missing-done-sentinel') { res.end('data: [DONE]\n\n') } else { res.end() }
+      return
+    }
+    if (emitToolCall) {
+      toolCallStream(res, { indexBase: spec.bug === 'index-base-1' ? 1 : 0, leak: spec.bug === 'args-in-content', singleOnly: spec.bug === 'parallel-calls-dropped' })
+    } else if (spec.bug === 'reasoning-into-content') {
+      // chain of thought arrives in content and the real answer never does
+      sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '让我想一想,首先需要分析这个问题……' }, finish_reason: null }] })
+      sse(res, { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }] })
+    } else {
+      sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '你好' }, finish_reason: null }] })
+      sse(res, { choices: [{ index: 0, delta: { content: ',世界' }, finish_reason: 'stop' }], usage })
+    }
+    // the missing-sentinel profile stops the stream with no terminator, on purpose
+    if (spec.bug === 'missing-done-sentinel') { res.end() } else { res.end('data: [DONE]\n\n') }
+  })
+  server.profile = profile
+  return server
+}
+
+export const PROFILE_LIST = Object.entries(PROFILES).map(([name, meta]) => ({ name, ...meta }))
+
+if (process.argv[1] && process.argv[1].endsWith('mock-server.mjs')) {
+  const args = process.argv.slice(2)
+  const flag = name => { const i = args.indexOf(name); return i > -1 ? args[i + 1] : undefined }
+  const server = createServer(flag('--profile') || 'strict-good')
+  const port = Number(flag('--port') ?? 0)
+  server.listen(port, '127.0.0.1', () => {
+    console.log(`mock ${server.profile} listening on 127.0.0.1:${server.address().port}`)
+    if (flag('--hold')) setInterval(() => {}, 1 << 30)
+  })
+}

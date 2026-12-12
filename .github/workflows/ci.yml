@@ -1,0 +1,46 @@
+name: CI
+
+# Every job here is offline: the suite drives the checker against mock servers on 127.0.0.1. Nothing in CI
+# reaches a third-party inference API, so the run costs nothing, cannot be rate limited, and is reproducible.
+#
+# What CI does NOT do: probe real hosted services. Those results belong in docs/findings.md as dated rows,
+# measured deliberately, by someone who knows what they are pointing at.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['20', '22', '24']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Syntax check every module
+        shell: bash
+        run: |
+          for f in xray/*.mjs tests/*.mjs scripts/*.mjs; do node --check "$f"; done
+
+      - name: The checker must detect every planted defect (offline mocks)
+        shell: bash
+        run: node tests/xray_test.mjs
+
+      - name: Documented totals match the measured ones
+        shell: bash
+        run: node scripts/count-checks.mjs

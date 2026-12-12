@@ -1,0 +1,116 @@
+// Proof that the checker detects the defects it claims to, against planted mock servers.
+//
+//   node tests/xray_test.mjs
+//
+// A conformance tool that has only ever been run against a correct endpoint proves nothing: it can be green
+// forever while its parsers are broken. Here every failure mode has a mock profile, and the suite asserts
+// (a) the control profile passes all 15 checks, and (b) each bad profile trips exactly the check that names
+// its bug. All on 127.0.0.1, no external network, deterministic.
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { createServer } from '../xray/mock-server.mjs'
+import { runChecks, collectToolCalls, CHECKS } from '../xray/core.mjs'
+import { buildRow, insertRow, parseArgs, tally } from '../xray/matrix.mjs'
+
+const results = []
+const check = (label, condition, detail = '') => {
+  results.push({ label, ok: !!condition, detail })
+  console.log(`  ${condition ? 'ok  ' : 'FAIL'} ${label}${condition ? '' : `  ${detail}`}`)
+}
+
+const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)))
+
+async function probe (profile) {
+  const server = createServer(profile)
+  const port = await listen(server)
+  try {
+    const out = await runChecks({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'mock-model' })
+    return { out, byId: new Map(out.map(r => [r.id, r])) }
+  } finally {
+    server.close()
+  }
+}
+
+console.log('1) the conforming control must pass everything')
+{
+  const { out, byId } = await probe('strict-good')
+  const notPass = out.filter(r => r.status !== 'pass')
+  check(`strict-good: all ${CHECKS.length} checks pass`, notPass.length === 0, notPass.map(r => `${r.id}=${r.status} (${r.evidence})`).join(' | '))
+  check('strict-good reports the tool round-trip', byId.get('tool-roundtrip').status === 'pass')
+}
+
+console.log('\n2) each planted defect must turn exactly its check red')
+const EXPECT = [
+  ['broken-index', 'toolcall-index-contiguous', /index is 1/],
+  ['leaky-args', 'toolcall-no-content-leak', /argument-looking text/],
+  ['no-done', 'stream-deltas', /DONE/],
+  ['swallowed-reasoning', 'reasoning-separable', /content is empty/],
+  ['no-usage', 'usage-counts', /usage missing/],
+  ['fake-ok-error', 'error-semantics', /empty choices/],
+  ['single-call-only', 'parallel-tool-calls', /only one call/],
+  ['ignores-tool-choice', 'tool-choice-required', /no tool_calls/],
+  ['ignores-json-schema', 'response-format-json-schema', /does not match the schema shape/],
+]
+for (const [profile, checkId, expected] of EXPECT) {
+  const { byId } = await probe(profile)
+  const row = byId.get(checkId)
+  check(`${profile}: ${checkId} fails`, row && row.status === 'fail', row ? `status=${row.status} evidence=${row.evidence}` : 'check did not run')
+  check(`${profile}: the failure message names the defect`, row && expected.test(row.evidence), row?.evidence ?? '')
+}
+
+console.log('\n3) unrelated checks must not collide (specificity, not blanket red)')
+{
+  const { out } = await probe('broken-index')
+  const failed = out.filter(r => r.status === 'fail').map(r => r.id)
+  check('broken-index fails exactly one check', failed.length === 1, `failed: ${failed.join(',')}`)
+}
+{
+  const { out } = await probe('no-usage')
+  const failed = out.filter(r => r.status === 'fail').map(r => r.id)
+  check('no-usage fails only usage-counts', failed.join(',') === 'usage-counts', `failed: ${failed.join(',')}`)
+}
+
+console.log('\n4) the SSE tool-call merger itself, on raw events')
+{
+  const events = [
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'a', function: { name: 'f', arguments: '{"x"' } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':1}' } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 1, id: 'b', function: { name: 'g', arguments: '{}' } }] } }] },
+  ]
+  const calls = collectToolCalls(events)
+  check('fragmented arguments are reassembled', calls[0].arguments === '{"x":1}', calls[0].arguments)
+  check('two indexes become two calls', calls.length === 2 && calls[1].id === 'b')
+}
+
+console.log('\n5) an unreachable endpoint is reported, not thrown')
+{
+  const dead = http.createServer()
+  const port = await listen(dead)
+  dead.close()
+  const out = await runChecks({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'x' })
+  check('every check degrades to error with a message', out.length === CHECKS.length && out.every(r => r.status === 'error' && r.evidence), out.map(r => r.status).join(','))
+}
+
+console.log('\n6) the matrix writer, on pure functions (a corrupt findings file is the failure mode)')
+{
+  const results = [
+    { id: 'a', status: 'pass' }, { id: 'b', status: 'fail' }, { id: 'c', status: 'unknown' }, { id: 'd', status: 'pass' },
+  ]
+  const row = buildRow(results, { baseUrl: 'http://127.0.0.1:9/v1', model: 'm', at: new Date('2026-01-02T00:00:00Z') })
+  check('the row names the date, host, model and clean count', row === '| 2026-01-02 | 127.0.0.1:9 | m | 2/4 | b(fail), c(unknown) |', row)
+  const sample = '## Measured runs\n\n| date | host | model | clean | not clean |\n|---|---|---|---|---|\n| old |\n'
+  const inserted = insertRow(sample, row)
+  const lines = inserted.split('\n')
+  const sepAt = lines.findIndex(l => l.startsWith('|---'))
+  check('the row lands directly under the header separator', lines[sepAt + 1] === row, JSON.stringify(lines))
+  check('inserting the same row twice changes nothing', insertRow(inserted, row) === null)
+  check('a document with no table is left alone', insertRow('no table here', row) === null)
+  check('tally counts each status once', JSON.stringify(tally(results)) === JSON.stringify({ pass: 2, fail: 1, unknown: 1, error: 0 }), JSON.stringify(tally(results)))
+  const parsed = parseArgs(['--base-url', 'http://x/v1', '--model', 'y'])
+  check('argument parsing defaults sanely', parsed.baseUrl === 'http://x/v1' && parsed.model === 'y' && parsed.print === false, JSON.stringify(parsed))
+}
+
+const failed = results.filter(r => !r.ok)
+console.log(`\nxray: ${results.length} checks, ${failed.length} failed`)
+for (const f of failed) console.log(` - ${f.label}: ${f.detail}`)
+process.exit(failed.length ? 1 : 0)
