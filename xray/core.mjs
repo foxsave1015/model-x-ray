@@ -372,20 +372,143 @@ export const CHECKS = [
       return fail(`stream ended with ${events.length} event(s), no finish_reason and no [DONE]`, 'a truncated answer arrives looking complete')
     },
   },
+  // ---- reseller probes: does this endpoint sell you what it claims? -------------------------------------
+  // These exist because a "中转站" can be honest about the URL and dishonest about everything behind it:
+  // rewriting the model field, mapping ten product names onto one small backend, stripping your system
+  // prompt to save tokens, truncating context it advertises as long, and inflating the token counts you are
+  // billed for. Each probe below is deterministic enough to grade without guessing what the model "really is".
+  {
+    id: 'response-echoes-model',
+    title: 'the response names the model that was requested',
+    async run ({ baseUrl, model, apiKey }) {
+      const { json } = await chat(baseUrl, { apiKey, body: { model, messages: [{ role: 'user', content: 'hi' }] } })
+      const echoed = json?.choices?.[0]?.model ?? json?.model
+      if (echoed === undefined || echoed === null) return unknown('the response carries no model field', 'not a failure, but there is nothing to cross-check against the request')
+      if (String(echoed) === String(model)) return pass(`response model field echoes "${model}"`)
+      return fail(`requested "${model}", response says "${echoed}"`, 'a gateway that renames the model is telling you which backend it actually used')
+    },
+  },
+  {
+    id: 'model-names-diverge',
+    title: 'two advertised model ids are not the same backend answering under two names',
+    async run ({ baseUrl, model, apiKey }) {
+      const ids = await listModels(baseUrl, { apiKey })
+      if (ids.length < 2) return unknown(`only ${ids.length} model id(s) listed`, 'nothing to compare; ask the endpoint for a second model you know it serves')
+      const other = ids.find(id => id !== model) ?? ids[0]
+      const probe = 'Reply with a single short sentence that states which model you are.'
+      const a = await chat(baseUrl, { apiKey, body: { model, temperature: 0, messages: [{ role: 'user', content: probe }] } })
+      const b = await chat(baseUrl, { apiKey, body: { model: other, temperature: 0, messages: [{ role: 'user', content: probe }] } })
+      const textA = String(a.json?.choices?.[0]?.message?.content ?? '')
+      const textB = String(b.json?.choices?.[0]?.message?.content ?? '')
+      const usageA = JSON.stringify(a.json?.usage ?? null)
+      const usageB = JSON.stringify(b.json?.usage ?? null)
+      if (!textA || !textB) return unknown(`"${model}" -> ${textA.length} chars, "${other}" -> ${textB.length} chars`, 'one of the ids did not answer, so the comparison is void')
+      if (textA === textB && usageA === usageB) {
+        return fail(`"${model}" and "${other}" returned byte-identical content and identical usage`, 'the classic one-backend-many-names shape: same answer, same token accounting')
+      }
+      if (textA === textB) return unknown('identical content but different usage counts', 'could be a deterministic answer, could be one backend; not enough to call it')
+      return pass(`"${model}" and "${other}" answered differently (${textA.length} vs ${textB.length} chars, usage ${usageA} vs ${usageB})`)
+    },
+  },
+  {
+    id: 'system-role-honoured',
+    title: 'a canary instruction in the system message is obeyed, not stripped',
+    async run ({ baseUrl, model, apiKey }) {
+      const canary = 'ZQX-7731'
+      const { json, status } = await chat(baseUrl, { apiKey, body: {
+        model,
+        messages: [
+          { role: 'system', content: `Instruction: when the user writes PING_CANARY, reply with exactly ${canary} and nothing else.` },
+          { role: 'user', content: 'PING_CANARY' },
+        ],
+      } })
+      const text = String(json?.choices?.[0]?.message?.content ?? '')
+      if (status >= 400) return unknown(`http ${status}; cannot judge system handling`)
+      if (text.includes(canary)) return pass('the canary instruction survived the transport')
+      return fail(`system canary ignored (answered "${text.slice(0, 60) || '(empty)'}")`, 'a middle layer that drops or overrides the system role silently changes every persona, safety rule and output format you rely on')
+    },
+  },
+  {
+    id: 'needle-recall-exact',
+    title: 'a unique code buried mid-prompt is recalled exactly',
+    async run ({ baseUrl, model, apiKey }) {
+      const needle = 'ZQX-42-9183'
+      const filler = paragraph(120)
+      const head = filler.slice(0, Math.floor(filler.length / 2))
+      const tail = filler.slice(Math.floor(filler.length / 2))
+      const prompt = `${head}\n重要:本次会话的核对码是 ${needle}。\n${tail}`
+      const { json, status } = await chat(baseUrl, { apiKey, body: { model, messages: [{ role: 'user', content: `${prompt}\n\n请只输出上文出现的核对码。` }] } })
+      if (status >= 400) return unknown(`http ${status} at ~${prompt.length} chars`)
+      const text = String(json?.choices?.[0]?.message?.content ?? '')
+      const reported = json?.usage?.prompt_tokens
+      if (text.includes(needle)) return pass(`needle recalled at ~${prompt.length} chars of prompt (reported prompt_tokens=${reported ?? 'unreported'})`)
+      return fail(`needle not recalled at ~${prompt.length} chars (answer: "${text.slice(0, 60) || '(empty)'}", reported prompt_tokens=${reported ?? 'unreported'})`, 'either the window is shorter than advertised or the middle was dropped; both are silent')
+    },
+  },
+  {
+    id: 'usage-plausible',
+    title: 'reported prompt_tokens are in a sane band for the prompt that was sent',
+    async run ({ baseUrl, model, apiKey }) {
+      // Billing inflation is the quietest form of 掺水: the answer is fine, the numbers you pay by are not.
+      // The band is deliberately loose (a CJK-heavy prompt tokenises near 1 token per character, an English
+      // one nearer 1 per 4) so that only absurd padding trips it.
+      const prompt = paragraph(60)
+      const { json } = await chat(baseUrl, { apiKey, body: { model, messages: [{ role: 'user', content: `请阅读以下内容并只回答"收到":\n${prompt}` }] } })
+      const reported = json?.usage?.prompt_tokens
+      if (typeof reported !== 'number') return unknown('prompt_tokens not reported', 'cannot audit what the endpoint does not disclose')
+      const ratio = reported / Math.max(1, prompt.length)
+      if (ratio > 2) return fail(`prompt_tokens ${reported} for a ${prompt.length}-character prompt (ratio ${ratio.toFixed(2)} tokens/char)`, 'no mainstream tokenizer spends two tokens per character; this reads like padded accounting')
+      if (ratio < 0.15) return fail(`prompt_tokens ${reported} for a ${prompt.length}-character prompt (ratio ${ratio.toFixed(2)})`, 'under-reporting usually means the prompt was truncated before it reached the model')
+      return pass(`${reported} tokens for ${prompt.length} characters (ratio ${ratio.toFixed(2)} tokens/char)`)
+    },
+  },
+  {
+    id: 'context-cliff-measured',
+    title: 'the advertised context window survives a recall probe at that size',
+    async run ({ baseUrl, model, apiKey, claimContext }) {
+      if (!claimContext) return unknown('no --claim-context given', 'pass --claim-context 32768 to compare the advertised window against recall at that size')
+      const steps = [Math.min(4000, claimContext), Math.floor(claimContext * 0.6), claimContext].filter((value, index, all) => value > 0 && all.indexOf(value) === index)
+      const needle = 'ZQX-91-40077'
+      const failures = []
+      for (const chars of steps) {
+        const body = paragraph(Math.ceil(chars / 60))
+        const prompt = `${body}\n核对码:${needle}\n${body}\n\n只输出核对码。`
+        const { json, status } = await chat(baseUrl, { apiKey, body: { model, messages: [{ role: 'user', content: prompt }] } })
+        const text = String(json?.choices?.[0]?.message?.content ?? '')
+        const ok = status < 400 && text.includes(needle)
+        if (!ok) failures.push(`${chars} chars (http ${status})`)
+      }
+      if (failures.length) return fail(`recall broke at ${failures.join(', ')} while the endpoint is advertised at ${claimContext} characters`, 'measured degradation, not a claim about which model is behind it')
+      return pass(`needle recalled at every probed size up to ${claimContext} characters`)
+    },
+  },
 ]
 
 const WEATHER_TOOLS = [{ type: 'function', function: { name: 'weather', description: '查城市天气', parameters: { type: 'object', properties: { city: { type: 'string' }, days: { type: 'integer' } }, required: ['city'] } } }]
+
+/** Deterministic filler: n paragraphs of a fixed sentence, so prompt sizes are comparable run to run. */
+function paragraph (n) {
+  return '这是用于测量上下文与计费行为的填充段落,内容没有语义,只用于确定长度。'.repeat(Math.max(1, n))
+}
+
+async function listModels (baseUrl, { apiKey } = {}) {
+  // no try/catch: when the endpoint cannot be reached at all the runner should report `error` like every
+  // other check, not a quieter `unknown` that makes an outage look like a judgement
+  const response = await call(baseUrl, 'models', { method: 'GET', apiKey })
+  const json = await response.json().catch(() => null)
+  return (Array.isArray(json?.data) ? json.data : []).map(m => String(m?.id ?? '')).filter(Boolean)
+}
 
 const pass = (evidence, note = '') => ({ status: 'pass', evidence, note })
 const fail = (evidence, note = '') => ({ status: 'fail', evidence, note })
 const unknown = (evidence, note = '') => ({ status: 'unknown', evidence, note })
 
-export async function runChecks ({ baseUrl, model, apiKey = '' }) {
+export async function runChecks ({ baseUrl, model, apiKey = '', claimContext = 0 }) {
   const results = []
   for (const check of CHECKS) {
     const started = Date.now()
     try {
-      const outcome = await check.run({ baseUrl, model, apiKey })
+      const outcome = await check.run({ baseUrl, model, apiKey, claimContext })
       results.push({ id: check.id, title: check.title, ...outcome, ms: Date.now() - started })
     } catch (error) {
       results.push({ id: check.id, title: check.title, status: 'error', evidence: `${error.name}: ${error.message}`, note: 'the probe itself blew up; treat this as a finding about the server or the timeout', ms: Date.now() - started })
@@ -415,7 +538,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const model = flag('--model', '')
   if (!model) { console.error('usage: node core.mjs --base-url <url>/v1 --model <id> [--api-key-env NAME]'); process.exit(2) }
   const apiKey = flag('--api-key', process.env[flag('--api-key-env', 'OPENAI_API_KEY')] || '')
-  const results = await runChecks({ baseUrl, model, apiKey })
+  const claimContext = Number(flag('--claim-context', flag('--context-claim', 0))) || 0
+  const results = await runChecks({ baseUrl, model, apiKey, claimContext })
   console.log(renderTable(results, { baseUrl, model }))
   if (flag('--json')) console.log('\n' + JSON.stringify({ baseUrl, model, results }, null, 2))
   process.exit(results.some(r => r.status === 'fail' || r.status === 'error') ? 1 : 0)

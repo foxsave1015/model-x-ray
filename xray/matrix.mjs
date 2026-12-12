@@ -53,6 +53,9 @@ export function parseArgs (argv) {
     baseUrl: flag('--base-url', 'http://127.0.0.1:8080/v1'),
     model: flag('--model', ''),
     apiKeyEnv: flag('--api-key-env', 'OPENAI_API_KEY'),
+    // a claim that is not a number becomes 0, i.e. "no claim", so the cliff check reports unknown instead of
+    // probing against NaN
+    claimContext: Number(flag('--claim-context', flag('--context-claim', 0))) || 0,
   }
 }
 
@@ -63,11 +66,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(0)
   }
   if (!args.model) {
-    console.error('usage: node xray/matrix.mjs --base-url <url>/v1 --model <id> [--api-key-env NAME] [--print]')
+    console.error('usage: node xray/matrix.mjs --base-url <url>/v1 --model <id> [--api-key-env NAME] [--claim-context N] [--print]')
     process.exit(2)
   }
   const apiKey = process.env[args.apiKeyEnv] || ''
-  const results = await runChecks({ baseUrl: args.baseUrl, model: args.model, apiKey })
+  const results = await runChecks({ baseUrl: args.baseUrl, model: args.model, apiKey, claimContext: args.claimContext })
   const row = buildRow(results, { baseUrl: args.baseUrl, model: args.model })
   console.log(row)
   const text = existsSync(FILE) ? readFileSync(FILE, 'utf8') : ''
