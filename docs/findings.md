@@ -8,7 +8,7 @@ test changes weekly.
 
 | date | host | model | clean | not clean |
 |---|---|---|---|---|
-| 2026-12-12 | 127.0.0.1:8080 | qwen3.8-flash-next-custom-iq3-s | 15/19 | toolcall-index-contiguous(unknown), parallel-tool-calls(fail), error-semantics(fail), image-part-accepted(fail) |
+| 2026-12-12 | 127.0.0.1:8080 | qwen3.8-flash-next-custom-iq3-s | 19/25 | toolcall-index-contiguous(unknown), parallel-tool-calls(fail), error-semantics(fail), image-part-accepted(fail), model-names-diverge(unknown), context-cliff-measured(unknown) |
 
 That row is the local inference engine this author's own QQ bridge talks to, so the findings are not
 hypothetical:

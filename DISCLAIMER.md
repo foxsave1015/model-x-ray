@@ -37,6 +37,23 @@ third party or measured once and not reproduced. The upstream bug reports cited 
 reports, not as my measurements. If you repeat a finding elsewhere, say which version you tested: this layer
 breaks and gets fixed constantly, which is exactly why the tool exists.
 
+## The reseller probes: what they can and cannot show
+
+`response-echoes-model`, `model-names-diverge`, `system-role-honoured`, `needle-recall-exact` and
+`usage-plausible` look at the transport and the arithmetic, not at the weights. A pass means none of the five
+cheap forms of cheating were observable in this run; it does not certify that the endpoint serves the model it
+claims. A fail on `model-names-diverge` means two ids answered with byte-identical content *and* identical
+usage - strong evidence of one backend behind two names, still not proof of which backend.
+
+`needle-recall-exact` and `context-cliff-measured` measure degradation against a stated window. The model
+itself can fail to copy a code it was shown, especially at the far end of a long context, so a failure is a
+question to ask the provider, not a verdict of fraud. `usage-plausible` uses a deliberately loose band
+(0.15-2 tokens per character) chosen so that only absurd padding trips it; a legitimate tokenizer can sit near
+either edge for unusual scripts, and the evidence line shows the ratio so you can judge it yourself.
+
+We do not ask the model which model it is and do not report the answer. Small models name big ones when
+asked, and the question is answerable by a prompt injected upstream.
+
 ## Known gaps, stated rather than hidden
 
 - A model that refuses to emit a tool call produces `unknown`, not `pass`. The check cannot distinguish "the

@@ -18,8 +18,8 @@ qwen3.8-flash-next-custom-iq3-s @ http://127.0.0.1:8080/v1
 models-list                  pass
 chat-basic                   pass
 stream-deltas                pass
-toolcall-index-contiguous    unknown
-toolcall-args-parse          pass
+toolcall-index-contiguous    pass
+toolcall-args-parse          unknown
 toolcall-no-content-leak     pass
 parallel-tool-calls          fail
 tool-choice-required         pass
@@ -34,6 +34,12 @@ unknown-field-tolerance      pass
 image-part-accepted          fail
 max-tokens-respected         pass
 stream-abort-visible         pass
+response-echoes-model        pass
+model-names-diverge          unknown
+system-role-honoured         pass
+needle-recall-exact          pass
+usage-plausible              pass
+context-cliff-measured       unknown
 ```
 
 That run is from this repository's own machine. Three of the failures are reasons the project exists:
@@ -100,6 +106,31 @@ so it drops into CI as a gate.
 `unknown` is a first-class status: it means the server did not exercise the path, not that it passed. A model
 that refuses to call a tool is not conformant and not broken — it is untested, and pretending otherwise is how
 these tools end up lying.
+
+## Testing a reseller (中转站)
+
+A relay that renames your model, maps ten product names onto one cheap backend, drops your system prompt to
+save tokens, truncates the context it advertises, or pads the token counts you pay for will answer perfectly
+and still be cheating. Five of the checks exist for that case and nothing else:
+
+| check | what it proves |
+|---|---|
+| `response-echoes-model` | the `model` field in the response is the model you asked for |
+| `model-names-diverge` | two advertised ids are not one backend answering identically under two names |
+| `system-role-honoured` | a canary instruction placed in the system message survives the transport |
+| `needle-recall-exact` | a unique code buried mid-prompt comes back verbatim |
+| `usage-plausible` | reported `prompt_tokens` sit in a sane band for the prompt actually sent |
+
+Plus one that needs you to state the claim: `--claim-context 32768` walks the recall probe up through that
+window and reports the size where the needle stops coming back.
+
+What these deliberately do **not** do: ask the model what model it is. Self-reported identity is not evidence -
+a small model will name a big one when asked, and a correct answer tells you nothing about the weights. Every
+check above keys off the transport and the arithmetic instead, and `unknown` is reported when a comparison is
+not available (one model id listed, no claimed window) rather than guessing.
+
+The canary check is the one that surprises people: a mid-layer that strips the `system` role is invisible in
+normal use, and it silently disables every persona, format instruction and safety rule above it.
 
 ## Proving the checker proves anything
 

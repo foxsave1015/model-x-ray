@@ -1,6 +1,6 @@
 {
   "name": "model-x-ray",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Probe an OpenAI-compatible endpoint in agent shape: tool-call streaming, tool_choice, json_schema, reasoning separation, usage accounting, and error semantics. Offline-verifiable, stdlib only.",
   "type": "module",
   "main": "xray/core.mjs",

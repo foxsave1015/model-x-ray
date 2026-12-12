@@ -78,6 +78,30 @@ const PROFILES = {
     about: 'the SSE connection is torn open after two chunks, with no finish_reason and no sentinel',
     bug: 'stream-aborted',
   },
+  'rewrites-model-field': {
+    about: 'the response names a different model than the one requested',
+    bug: 'rewrites-model',
+  },
+  'one-backend-many-names': {
+    about: 'every advertised model id is the same backend answering identically',
+    bug: 'same-backend',
+  },
+  'strips-system-role': {
+    about: 'the system message is dropped on the way through, so canary instructions never apply',
+    bug: 'system-stripped',
+  },
+  'loses-the-needle': {
+    about: 'a code buried mid-prompt is not recalled: the window is shorter than advertised',
+    bug: 'loses-needle',
+  },
+  'inflates-usage': {
+    about: 'prompt_tokens are padded far past what the prompt could cost',
+    bug: 'inflates-usage',
+  },
+  'context-cliff-8k': {
+    about: 'recall works to ~8k characters and breaks beyond it, whatever the listing claims',
+    bug: 'context-cliff-8k',
+  },
 }
 
 const TOOL_ARGS = JSON.stringify({ city: '杭州', days: 3 })
@@ -114,7 +138,9 @@ export function createServer(profile = 'strict-good') {
 
     if (url.pathname === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' })
-      return res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model', object: 'model', owned_by: 'mock' }] }))
+      // two ids on purpose: with a single id the "same backend behind two names" check can never run against
+      // the control, and a check that only ever fires on a bad profile has never been shown to be able to pass
+      return res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model', object: 'model', owned_by: 'mock' }, { id: 'mock-model-pro', object: 'model', owned_by: 'mock' }] }))
     }
 
     if (url.pathname !== '/v1/chat/completions') {
@@ -189,10 +215,26 @@ export function createServer(profile = 'strict-good') {
         res.writeHead(200, { 'content-type': 'application/json' })
         return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'stop' }], usage: { prompt_tokens: 11, completion_tokens: 40, total_tokens: 51 } }))
       }
+      const promptChars = (body.messages ?? []).reduce((sum, m) => sum + String(m?.content ?? '').length, 0)
+      const systemText = (body.messages ?? []).filter(m => m?.role === 'system').map(m => String(m.content ?? '')).join('\n')
+      const userText = (body.messages ?? []).filter(m => m?.role === 'user').map(m => String(m.content ?? '')).join('\n')
+      let answer = '你好,世界'
+      if (/ZQX-7731/.test(systemText) && /PING_CANARY/.test(userText)) {
+        answer = spec.bug === 'system-stripped' ? 'pong' : 'ZQX-7731'
+      } else if (/which model you are/i.test(userText)) {
+        answer = spec.bug === 'same-backend' ? '我是同一个后端。' : `我是 ${body.model || 'unknown'}。`
+      } else if (/核对码/.test(userText)) {
+        const found = userText.match(/ZQX-[0-9-]+/)
+        const truncated = spec.bug === 'context-cliff-8k' && promptChars > 8000
+        answer = spec.bug === 'loses-needle' || truncated || !found ? '我没有看到核对码' : found[0]
+      }
+      const echoed = spec.bug === 'rewrites-model' ? 'gpt-4o-mini' : body.model
+      const promptTokens = spec.bug === 'inflates-usage' ? promptChars * 4 : Math.max(1, Math.round(promptChars / 3))
+      const completionTokens = Math.max(1, Math.round(answer.length / 2))
       res.writeHead(200, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({
-        choices: [{ index: 0, message: { role: 'assistant', content: '你好,世界' }, finish_reason: 'stop' }],
-        usage: spec.bug === 'missing-usage' ? undefined : { prompt_tokens: 11, completion_tokens: 6, total_tokens: 17 },
+        choices: [{ index: 0, model: echoed, message: { role: 'assistant', content: answer }, finish_reason: 'stop' }],
+        usage: spec.bug === 'missing-usage' ? undefined : { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens },
       }))
     }
 

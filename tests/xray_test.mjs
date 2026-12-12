@@ -20,11 +20,11 @@ const check = (label, condition, detail = '') => {
 
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)))
 
-async function probe (profile) {
+async function probe (profile, options = {}) {
   const server = createServer(profile)
   const port = await listen(server)
   try {
-    const out = await runChecks({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'mock-model' })
+    const out = await runChecks({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'mock-model', ...options })
     return { out, byId: new Map(out.map(r => [r.id, r])) }
   } finally {
     server.close()
@@ -34,9 +34,16 @@ async function probe (profile) {
 console.log('1) the conforming control must pass everything')
 {
   const { out, byId } = await probe('strict-good')
-  const notPass = out.filter(r => r.status !== 'pass')
-  check(`strict-good: all ${CHECKS.length} checks pass`, notPass.length === 0, notPass.map(r => `${r.id}=${r.status} (${r.evidence})`).join(' | '))
+  // context-cliff-measured is opt-in: without a stated window there is nothing to compare against, and
+  // inventing one would be the same fake coverage this project exists to refuse
+  const OPT_IN = ['context-cliff-measured']
+  const notPass = out.filter(r => r.status !== 'pass' && !OPT_IN.includes(r.id))
+  check(`strict-good: all ${CHECKS.length - OPT_IN.length} always-on checks pass`, notPass.length === 0, notPass.map(r => `${r.id}=${r.status} (${r.evidence})`).join(' | '))
+  check('the opt-in check stays unknown until a window is claimed', byId.get('context-cliff-measured').status === 'unknown', byId.get('context-cliff-measured').status)
   check('strict-good reports the tool round-trip', byId.get('tool-roundtrip').status === 'pass')
+  const claimed = await probe('strict-good', { claimContext: 16_000 })
+  const stillClean = claimed.out.filter(r => r.status !== 'pass')
+  check(`with --claim-context the control passes all ${CHECKS.length} checks`, stillClean.length === 0, stillClean.map(r => `${r.id}=${r.status}`).join(' | '))
 }
 
 console.log('\n2) each planted defect must turn exactly its check red')
@@ -54,6 +61,11 @@ const EXPECT = [
   ['rejects-image-parts', 'image-part-accepted', /content parts not supported/],
   ['ignores-max-tokens', 'max-tokens-respected', /completion_tokens 640|640 despite max_tokens=1/],
   ['abort-mid-stream', 'stream-abort-visible', /no finish_reason and no (sentinel|\[DONE\])|connection terminated/],
+  ['rewrites-model-field', 'response-echoes-model', /response says "gpt-4o-mini"/],
+  ['one-backend-many-names', 'model-names-diverge', /byte-identical content and identical usage/],
+  ['strips-system-role', 'system-role-honoured', /canary ignored/],
+  ['loses-the-needle', 'needle-recall-exact', /needle not recalled/],
+  ['inflates-usage', 'usage-plausible', /tokens\/char/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
   const { byId } = await probe(profile)
@@ -77,6 +89,11 @@ for (const [profile, expected] of [
   ['rejects-unknown-fields', 'unknown-field-tolerance'],
   ['rejects-image-parts', 'image-part-accepted'],
   ['ignores-max-tokens', 'max-tokens-respected'],
+  ['rewrites-model-field', 'response-echoes-model'],
+  ['one-backend-many-names', 'model-names-diverge'],
+  ['strips-system-role', 'system-role-honoured'],
+  ['loses-the-needle', 'needle-recall-exact'],
+  ['inflates-usage', 'usage-plausible'],
 ]) {
   const { out } = await probe(profile)
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)
@@ -89,6 +106,21 @@ for (const [profile, expected] of [
   const { out } = await probe('abort-mid-stream')
   const failed = out.filter(r => r.status === 'fail').map(r => r.id).sort().join(',')
   check('abort-mid-stream fails exactly the three affected checks', failed === 'stream-abort-visible,stream-deltas,usage-counts', `failed: ${failed}`)
+}
+
+{
+  // the cliff profile is only visible when the operator states the advertised window: without a claim the
+  // check reports unknown, which is the honest answer to "longer than what?"
+  const without = await probe('context-cliff-8k')
+  check('context-cliff-measured stays unknown without --claim-context', without.byId.get('context-cliff-measured').status === 'unknown', without.byId.get('context-cliff-measured').status)
+  const withClaim = await probe('context-cliff-8k', { claimContext: 16_000 })
+  const cliff = withClaim.byId.get('context-cliff-measured')
+  check('with a claimed window the cliff is caught', cliff.status === 'fail', `${cliff.status} ${cliff.evidence}`)
+  check('and the evidence names the sizes that broke', /9600 chars|16000 chars/.test(cliff.evidence), cliff.evidence)
+  const failedClaimed = withClaim.out.filter(r => r.status === 'fail').map(r => r.id).join(',')
+  check('the claim does not turn other checks red', failedClaimed === 'context-cliff-measured', `failed: ${failedClaimed}`)
+  const cleanCliff = await probe('strict-good', { claimContext: 16_000 })
+  check('the control clears a 16000-character claim', cleanCliff.byId.get('context-cliff-measured').status === 'pass', cleanCliff.byId.get('context-cliff-measured').evidence)
 }
 
 console.log('\n4) the SSE tool-call merger itself, on raw events')
@@ -109,7 +141,9 @@ console.log('\n5) an unreachable endpoint is reported, not thrown')
   const port = await listen(dead)
   dead.close()
   const out = await runChecks({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'x' })
-  check('every check degrades to error with a message', out.length === CHECKS.length && out.every(r => r.status === 'error' && r.evidence), out.map(r => r.status).join(','))
+  const degraded = out.filter(r => r.id !== 'context-cliff-measured')
+  check('every check that touches the network degrades to error with a message', degraded.length === CHECKS.length - 1 && degraded.every(r => r.status === 'error' && r.evidence), out.map(r => `${r.id}:${r.status}`).join(','))
+  check('the opt-in check is the only non-error, and only because no window was claimed', out.find(r => r.id === 'context-cliff-measured').status === 'unknown', out.find(r => r.id === 'context-cliff-measured').status)
   check('an unreachable endpoint never reports a pass', !out.some(r => r.status === 'pass'))
 }
 
@@ -129,7 +163,10 @@ console.log('\n6) the matrix writer, on pure functions (a corrupt findings file 
   check('a document with no table is left alone', insertRow('no table here', row) === null)
   check('tally counts each status once', JSON.stringify(tally(results)) === JSON.stringify({ pass: 2, fail: 1, unknown: 1, error: 0 }), JSON.stringify(tally(results)))
   const parsed = parseArgs(['--base-url', 'http://x/v1', '--model', 'y'])
-  check('argument parsing defaults sanely', parsed.baseUrl === 'http://x/v1' && parsed.model === 'y' && parsed.print === false, JSON.stringify(parsed))
+  check('argument parsing defaults sanely', parsed.baseUrl === 'http://x/v1' && parsed.model === 'y' && parsed.print === false && parsed.claimContext === 0, JSON.stringify(parsed))
+  const claimed = parseArgs(['--claim-context', '32768'])
+  check('--claim-context reaches the runner as a number', claimed.claimContext === 32768, JSON.stringify(claimed))
+  check('a garbage claim is treated as no claim, not as NaN', parseArgs(['--claim-context', 'huge']).claimContext === 0, parseArgs(['--claim-context', 'huge']).claimContext)
 }
 
 const failed = results.filter(r => !r.ok)
