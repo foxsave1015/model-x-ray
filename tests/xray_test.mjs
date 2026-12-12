@@ -50,12 +50,16 @@ const EXPECT = [
   ['single-call-only', 'parallel-tool-calls', /only one call/],
   ['ignores-tool-choice', 'tool-choice-required', /no tool_calls/],
   ['ignores-json-schema', 'response-format-json-schema', /does not match the schema shape/],
+  ['rejects-unknown-fields', 'unknown-field-tolerance', /unknown request field/],
+  ['rejects-image-parts', 'image-part-accepted', /content parts not supported/],
+  ['ignores-max-tokens', 'max-tokens-respected', /completion_tokens 640|640 despite max_tokens=1/],
+  ['abort-mid-stream', 'stream-abort-visible', /no finish_reason and no (sentinel|\[DONE\])|connection terminated/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
   const { byId } = await probe(profile)
   const row = byId.get(checkId)
   check(`${profile}: ${checkId} fails`, row && row.status === 'fail', row ? `status=${row.status} evidence=${row.evidence}` : 'check did not run')
-  check(`${profile}: the failure message names the defect`, row && expected.test(row.evidence), row?.evidence ?? '')
+  check(`${profile}: the failure text names the defect`, row && expected.test(`${row.evidence} ${row.note}`), row ? `${row.evidence} | ${row.note}` : '')
 }
 
 console.log('\n3) unrelated checks must not collide (specificity, not blanket red)')
@@ -68,6 +72,23 @@ console.log('\n3) unrelated checks must not collide (specificity, not blanket re
   const { out } = await probe('no-usage')
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)
   check('no-usage fails only usage-counts', failed.join(',') === 'usage-counts', `failed: ${failed.join(',')}`)
+}
+for (const [profile, expected] of [
+  ['rejects-unknown-fields', 'unknown-field-tolerance'],
+  ['rejects-image-parts', 'image-part-accepted'],
+  ['ignores-max-tokens', 'max-tokens-respected'],
+]) {
+  const { out } = await probe(profile)
+  const failed = out.filter(r => r.status === 'fail').map(r => r.id)
+  check(`${profile} fails exactly ${expected}`, failed.join(',') === expected, `failed: ${failed.join(',')}`)
+}
+{
+  // a torn stream legitimately reddens three checks: the delta check sees no terminator, the abort check names
+  // the cut, and usage accounting cannot report numbers for a response that never finished. Naming the exact
+  // set is the honest expectation; "at least one" would let a regression hide.
+  const { out } = await probe('abort-mid-stream')
+  const failed = out.filter(r => r.status === 'fail').map(r => r.id).sort().join(',')
+  check('abort-mid-stream fails exactly the three affected checks', failed === 'stream-abort-visible,stream-deltas,usage-counts', `failed: ${failed}`)
 }
 
 console.log('\n4) the SSE tool-call merger itself, on raw events')
@@ -89,6 +110,7 @@ console.log('\n5) an unreachable endpoint is reported, not thrown')
   dead.close()
   const out = await runChecks({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'x' })
   check('every check degrades to error with a message', out.length === CHECKS.length && out.every(r => r.status === 'error' && r.evidence), out.map(r => r.status).join(','))
+  check('an unreachable endpoint never reports a pass', !out.some(r => r.status === 'pass'))
 }
 
 console.log('\n6) the matrix writer, on pure functions (a corrupt findings file is the failure mode)')

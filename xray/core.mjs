@@ -51,7 +51,25 @@ async function chat(baseUrl, opts) {
 
 async function chatStream(baseUrl, opts) {
   const response = await call(baseUrl, 'chat/completions', { ...opts, headers: { accept: 'text/event-stream' } })
-  const raw = await response.text()
+  // Read the body incrementally. `response.text()` rejects on a torn stream and throws away everything that
+  // did arrive, which conflates "the server cut the connection" with "the probe crashed" - two verdicts a
+  // harness has to react to differently. Iterating the stream with `for await` is NOT safe here: it yields
+  // Uint8Array chunks and string concatenation turns them into "100,97,116,…", so every SSE parse silently
+  // sees zero events. A TextDecoder over the reader handles both the bytes and multi-byte boundaries.
+  let raw = ''
+  let aborted = false
+  try {
+    const decoder = new TextDecoder('utf-8')
+    const reader = response.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      raw += decoder.decode(value, { stream: true })
+    }
+    raw += decoder.decode()
+  } catch {
+    aborted = true
+  }
   const events = []
   let sawDone = false
   for (const block of raw.split(/\r?\n\r?\n/)) {
@@ -61,7 +79,7 @@ async function chatStream(baseUrl, opts) {
     if (payload === '[DONE]') { sawDone = true; continue }
     try { events.push(JSON.parse(payload)) } catch { /* ignore keepalive lines */ }
   }
-  return { status: response.status, events, sawDone, raw }
+  return { status: response.status, events, sawDone, aborted, raw }
 }
 
 const contentOf = events => events.map(e => e?.choices?.[0]?.delta?.content ?? '').join('')
@@ -117,8 +135,9 @@ export const CHECKS = [
     id: 'stream-deltas',
     title: 'streaming emits delta.content pieces and a terminal finish_reason',
     async run ({ baseUrl, model, apiKey }) {
-      const { events, sawDone, status } = await chatStream(baseUrl, { apiKey, body: { model, stream: true, messages: [{ role: 'user', content: '说三个字的句子' }] } })
+      const { events, sawDone, aborted, status } = await chatStream(baseUrl, { apiKey, body: { model, stream: true, messages: [{ role: 'user', content: '说三个字的句子' }] } })
       if (status !== 200) return fail(`http ${status}`)
+      if (aborted) return fail('the connection was torn mid-stream', 'the client saw neither a finish_reason nor the sentinel')
       if (!events.length) return fail('no SSE data events parsed')
       const content = contentOf(events)
       if (!content) return fail(`no delta.content across ${events.length} events`, JSON.stringify(events[0]).slice(0, 200))
@@ -294,6 +313,63 @@ export const CHECKS = [
       const content = String(json?.choices?.[0]?.message?.content ?? '')
       if (!content.trim()) return fail(`long prompt returned empty content at http ${status}`, 'the classic silent truncation: the harness sees an empty reply and cannot tell why')
       return pass(`answered ${content.length} chars at ~${filler.length} chars of prompt`)
+    },
+  },
+  {
+    id: 'unknown-field-tolerance',
+    title: 'an extra request field does not make the server reject the request',
+    async run ({ baseUrl, model, apiKey }) {
+      // Several strict servers answer 400 for anything outside their parameter list. Harnesses pass
+      // vendor-specific fields (reasoning_effort, enable_thinking, seed, …) routinely, and the failure looks
+      // like "the model is down" rather than "the proxy is opinionated".
+      const { status, json } = await chat(baseUrl, { apiKey, body: { model, x_ray_probe_field: 1, messages: [{ role: 'user', content: 'hi' }] } })
+      if (status >= 400) {
+        return fail(`http ${status} for a request that only added one unknown field`, JSON.stringify(json).slice(0, 180))
+      }
+      const content = json?.choices?.[0]?.message?.content
+      if (!content) return fail(`http ${status} but no content after adding an unknown field`, JSON.stringify(json).slice(0, 160))
+      return pass('unknown field ignored, answer returned')
+    },
+  },
+  {
+    id: 'image-part-accepted',
+    title: 'a content array with an image_url part is accepted (vision routing)',
+    async run ({ baseUrl, model, apiKey }) {
+      const { status, json } = await chat(baseUrl, { apiKey, body: { model, messages: [
+        { role: 'user', content: [{ type: 'text', text: '图里有什么?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }] },
+      ] } })
+      if (status >= 400) return fail(`http ${status} on a multimodal content array`, JSON.stringify(json).slice(0, 180))
+      const choice = json?.choices?.[0]
+      if (!choice) return unknown(`http ${status} with no choices`, JSON.stringify(json).slice(0, 140))
+      return pass('multimodal parts accepted at the transport level (the model may still be text-only)')
+    },
+  },
+  {
+    id: 'max-tokens-respected',
+    title: 'max_tokens bounds the completion, and the bound is reported',
+    async run ({ baseUrl, model, apiKey }) {
+      const { status, json } = await chat(baseUrl, { apiKey, body: { model, max_tokens: 1, messages: [{ role: 'user', content: '用一百字介绍长江' }] } })
+      if (status >= 400) return unknown(`http ${status}; cannot judge the limit`, JSON.stringify(json).slice(0, 140))
+      const content = String(json?.choices?.[0]?.message?.content ?? '')
+      const usage = json?.usage
+      if (usage && typeof usage.completion_tokens === 'number' && usage.completion_tokens > 8) {
+        return fail(`completion_tokens ${usage.completion_tokens} despite max_tokens=1`, 'cost and context budgets computed from this number will be wrong')
+      }
+      if (content.length > 400) return fail(`${content.length} characters returned despite max_tokens=1`, 'the server accepts the parameter and ignores it')
+      return pass(`len=${content.length} completion_tokens=${usage?.completion_tokens ?? 'unreported'}`)
+    },
+  },
+  {
+    id: 'stream-abort-visible',
+    title: 'a stream cut off mid-flight is reported, not passed as a short answer',
+    async run ({ baseUrl, model, apiKey }) {
+      // deliberately no try/catch: failing to connect at all is an `error` from the runner, while this check
+      // is about a stream that started and then stopped
+      const { events, sawDone, aborted } = await chatStream(baseUrl, { apiKey, body: { model, stream: true, messages: [{ role: 'user', content: '说十个字' }] } })
+      const finish = finishOf(events)
+      if (aborted) return fail(`stream torn after ${events.length} event(s), no finish_reason and no sentinel`, 'the partial text arrives looking like a complete answer')
+      if (sawDone || finish) return pass(`stream completed normally (finish=${finish})`)
+      return fail(`stream ended with ${events.length} event(s), no finish_reason and no [DONE]`, 'a truncated answer arrives looking complete')
     },
   },
 ]
