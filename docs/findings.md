@@ -1,23 +1,37 @@
 # Findings
 
 Measurements this repository has actually made, and the reports it is built around. A matrix row means
-nothing without its date and endpoint, because the layer under test changes weekly.
+nothing without its date, its endpoint and the number of checks in force at the time, because the layer under
+test changes weekly.
 
 ## Measured runs
 
 | date | host | model | clean | not clean |
 |---|---|---|---|---|
-| 2026-12-13 | 127.0.0.1:8080 | qwen3.8-flash-next-custom-iq3-s | 12/15 | toolcall-index-contiguous(unknown), parallel-tool-calls(unknown), error-semantics(fail) |
+| 2026-12-12 | 127.0.0.1:8080 | qwen3.8-flash-next-custom-iq3-s | 15/19 | toolcall-index-contiguous(unknown), parallel-tool-calls(fail), error-semantics(fail), image-part-accepted(fail) |
 
-The row above is the local inference engine this author's own QQ bridge talks to, so the finding is not
+That row is the local inference engine this author's own QQ bridge talks to, so the findings are not
 hypothetical:
 
-- **`error-semantics` failed.** A request naming `definitely-not-a-model` returned HTTP 200 with a plausible
-  answer. For any harness: a misspelled model id does not fail, it silently changes what answers. Every agent
-  framework pointed at this host inherits that.
-- **`toolcall-index-contiguous` and `parallel-tool-calls` came back `unknown`, not `pass`.** The model did not
-  emit a tool call for the probe, so those paths were never exercised. Calling that a pass is the exact fake
-  green this project keeps getting burned by.
+- **`error-semantics` failed, twice, on two separate days.** A request naming `definitely-not-a-model` returns
+  HTTP 200 with a plausible answer. For any harness: a misspelled model id does not fail, it silently changes
+  what answers. `qq-bridge-toolkit` now probes `/models` at start-up because of this.
+- **`image-part-accepted` failed.** A message whose content is an array with an `image_url` part is rejected.
+  The bridge's vision routing therefore cannot point at this host; a text-only host is not a vision host, and
+  the transport says so plainly.
+- **`parallel-tool-calls` failed.** With `parallel_tool_calls` set, exactly one call came back. An agent that
+  expects both actions silently loses one, with no error anywhere in the chain.
+- **`toolcall-index-contiguous` stayed `unknown`.** The model did not emit a tool call for the probe prompt,
+  so the indexing path was never exercised. Recording that as a pass would be the exact fake green this
+  project exists to catch.
+
+## History: rows measured under a smaller check set
+
+Earlier runs used fifteen checks and are kept here rather than rescaled, because comparing 12/15 with 15/19
+would be dishonest arithmetic:
+
+- 2026-12-13, 127.0.0.1:8080, qwen3.8-flash-next-custom-iq3-s — 12/15 clean; `error-semantics` failed; the two
+  tool-call checks were `unknown`.
 
 ## Reports this tool is built around (not reproduced here)
 

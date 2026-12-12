@@ -21,7 +21,7 @@ stream-deltas                pass
 toolcall-index-contiguous    unknown
 toolcall-args-parse          pass
 toolcall-no-content-leak     pass
-parallel-tool-calls          unknown
+parallel-tool-calls          fail
 tool-choice-required         pass
 tool-choice-none             pass
 tool-roundtrip               pass
@@ -30,15 +30,24 @@ reasoning-separable          pass
 usage-counts                 pass
 error-semantics              fail
 long-context-behaviour       pass
+unknown-field-tolerance      pass
+image-part-accepted          fail
+max-tokens-respected         pass
+stream-abort-visible         pass
 ```
 
-That run is from this repository's own machine, and the failure is the reason the project exists:
+That run is from this repository's own machine. Three of the failures are reasons the project exists:
 
 > `error-semantics: http 200 and a fabricated answer for a model that cannot exist`
+> `image-part-accepted: http 400 on a multimodal content array`
+> `parallel-tool-calls: only one call came back`
 
 Ask that server for `definitely-not-a-model` and it replies cheerfully. Every harness, proxy and SDK between
-you and the model then reports success while talking to something you did not choose. A typo in a config
-file does not fail; it silently changes which model answers.
+you and the model then reports success while talking to something you did not choose: a typo in a config file
+does not fail, it silently changes which model answers. The same host rejects multimodal content arrays, so a
+vision route pointed at it does not degrade gracefully - it errors at a distance. And it accepts
+`parallel_tool_calls` then answers with a single call, so one of two intended actions disappears with no error
+anywhere. None of those three are visible in normal use.
 
 > Experimental diagnostic tooling. Read [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -79,6 +88,10 @@ None of these are model-quality problems. All of them are invisible until an age
 | `usage-counts` | `usage` exists on both paths and `total == prompt + completion` |
 | `error-semantics` | an unknown model is an error, not a 200 with nothing — or a fabricated answer |
 | `long-context-behaviour` | a long prompt is answered or rejected with a reason, never a silent empty |
+| `unknown-field-tolerance` | an extra request field does not make the server reject the whole call |
+| `image-part-accepted` | a `content` array with an `image_url` part is accepted by the transport |
+| `max-tokens-respected` | `max_tokens` bounds the completion and the reported usage agrees |
+| `stream-abort-visible` | a stream torn mid-flight is reported, not passed as a short answer |
 
 Each result carries `evidence` (the number or short quote that decided it) and, on failure, a one-line note
 about what breaks downstream. Exit code is 0 / 1 / 2 (all pass / something failed / usage or unreachable),
@@ -101,7 +114,7 @@ node tests/xray_test.mjs
 
 ## The matrix
 
-`node xray/matrix.mjs --base-url … --model …` appends a run to `docs/findings.md` in a stable format, so
+`node xray/matrix.mjs --base-url … --model …` appends a dated run to `docs/findings.md`, keeping the number of checks in force with the result so rows stay comparable, and
 "this host + this model" results accumulate instead of evaporating in an issue thread. The file records what
 was measured on which date against which endpoint, and marks unverified entries as unverified.
 

@@ -62,9 +62,33 @@ const PROFILES = {
     about: 'response_format json_schema is ignored; the body is markdown prose',
     bug: 'json-schema-ignored',
   },
+  'rejects-unknown-fields': {
+    about: 'a 400 for any request field outside the server allow-list',
+    bug: 'strict-unknown-fields',
+  },
+  'rejects-image-parts': {
+    about: 'a 400 when message content is an array containing an image_url part',
+    bug: 'no-multimodal-parts',
+  },
+  'ignores-max-tokens': {
+    about: 'max_tokens is accepted and ignored: the answer runs long and usage says so',
+    bug: 'max-tokens-ignored',
+  },
+  'abort-mid-stream': {
+    about: 'the SSE connection is torn open after two chunks, with no finish_reason and no sentinel',
+    bug: 'stream-aborted',
+  },
 }
 
 const TOOL_ARGS = JSON.stringify({ city: '杭州', days: 3 })
+
+// what a strict server considers "known"; reasoning_effort is deliberately included because harnesses pass it
+// widely, so a server that rejects it is caught by exactly one check rather than by three
+const KNOWN_FIELDS = new Set(['model', 'messages', 'temperature', 'top_p', 'max_tokens', 'n', 'stop', 'stream',
+  'presence_penalty', 'frequency_penalty', 'tools', 'tool_choice', 'parallel_tool_calls', 'response_format',
+  'seed', 'user', 'reasoning_effort', 'stream_options', 'logit_bias'])
+
+const hasImagePart = messages => (messages ?? []).some(m => Array.isArray(m?.content) && m.content.some(part => part?.type === 'image_url'))
 
 function toolCallStream(res, { indexBase = 0, leak = false, singleOnly = false }) {
   const idA = 'call_alpha'
@@ -111,6 +135,31 @@ export function createServer(profile = 'strict-good') {
     // the tool_choice contract, for both modes: a mock that ignores it cannot test a checker that reads it
     const wantsToolCall = (body.messages ?? []).some(m => (String(m.content ?? '')).includes('TRIGGER_TOOLCALL'))
     const toolChoice = body.tool_choice
+
+    // strict-shape profiles refuse or mangle one request shape each; every one targets a single check
+    if (spec.bug === 'strict-unknown-fields' && Object.keys(body).some(k => !KNOWN_FIELDS.has(k))) {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { message: 'unknown request field', type: 'invalid_request_error' } }))
+    }
+    if (spec.bug === 'no-multimodal-parts' && hasImagePart(body.messages)) {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { message: 'content parts not supported', type: 'invalid_request_error' } }))
+    }
+    if (spec.bug === 'max-tokens-ignored' && Number(body.max_tokens) === 1) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      const padded = '长江发源于青藏高原,全长六千三百公里。' + '补充内容以说明该参数被忽略。'.repeat(30)
+      return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: padded }, finish_reason: 'stop' }], usage: { prompt_tokens: 30, completion_tokens: 640, total_tokens: 670 } }))
+    }
+    if (spec.bug === 'stream-aborted' && body.stream) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '半句话' }, finish_reason: null }] })
+      sse(res, { choices: [{ index: 0, delta: { content: '说了一半' }, finish_reason: null }] })
+      // flush first, then tear: destroying before the headers reach the client models "cannot connect", not
+      // "the stream was cut", and those are different verdicts
+      res.flushHeaders?.()
+      setTimeout(() => res.destroy(), 60)
+      return
+    }
     const emitToolCall = wantsToolCall && toolChoice !== 'none' && !(toolChoice === 'required' && spec.bug === 'tool-choice-ignored')
     const proseInsteadOfCall = wantsToolCall && toolChoice === 'required' && spec.bug === 'tool-choice-ignored'
 
