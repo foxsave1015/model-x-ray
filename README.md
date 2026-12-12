@@ -103,8 +103,9 @@ these tools end up lying.
 
 ## Proving the checker proves anything
 
-`xray/mock-server.mjs` ships ten profiles: one conforming control and nine planted failure modes, each copied
-from a real report. The suite asserts that the control passes all fifteen checks, that every bad profile turns
+`xray/mock-server.mjs` ships fourteen profiles: one conforming control and thirteen planted failure modes,
+each copied from a real report. The suite asserts that the control passes all nineteen checks, that every bad
+profile turns
 **exactly** its own check red with a message naming the defect, and that the other checks stay green — because
 a detector that turns everything red detects nothing.
 

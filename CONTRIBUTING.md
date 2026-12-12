@@ -13,7 +13,7 @@ Three rules carry this repository; the rest is detail.
 ## Layout
 
 ```
-xray/core.mjs        the runner and the fifteen checks
+xray/core.mjs        the runner and the nineteen checks
 xray/mock-server.mjs planted failure modes, one per real report
 xray/matrix.mjs      appending dated runs to docs/findings.md
 tests/xray_test.mjs  control passes; each defect trips exactly one check
