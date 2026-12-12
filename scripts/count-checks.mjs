@@ -60,17 +60,32 @@ if (process.argv.includes('--remote')) {
     // check passed a lie. Anything that validates a claim held on a server has to defeat the cache in front
     // of that server, or it is measuring a snapshot of the past.
     let repo = null
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    let lastStatus = 0
+    let lastBody = ''
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      // CI runs this unauthenticated unless the workflow hands over its own token, and six matrix jobs from
+      // shared runner IPs hit GitHub's rate limit: the call then answers 403 with an error body that has no
+      // description field, which previously surfaced as the misleading "got none".
+      const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? ''
       const response = await fetch(`https://api.github.com/repos/foxsave1015/model-x-ray?cb=${Date.now()}`, {
-        headers: { accept: 'application/vnd.github+json', 'user-agent': 'model-x-ray', 'cache-control': 'no-cache' },
+        headers: {
+          accept: 'application/vnd.github+json',
+          'user-agent': 'model-x-ray',
+          'cache-control': 'no-cache',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
         signal: AbortSignal.timeout(15_000),
       })
-      repo = await response.json().catch(() => null)
-      if (String(repo?.description ?? '')) break
-      await new Promise(resolve => setTimeout(resolve, 1500))
+      lastStatus = response.status
+      lastBody = await response.text()
+      try { repo = JSON.parse(lastBody) } catch { repo = null }
+      if (response.ok && String(repo?.description ?? '')) break
+      if ([403, 429, 500, 502, 503].includes(response.status)) await new Promise(resolve => setTimeout(resolve, 3000 * (attempt + 1)))
     }
     const description = String(repo?.description ?? '')
-    if (!description) problems.push('--remote asked for the repository description and got none')
+    if (!description) {
+      problems.push(`--remote could not read the repository description (http ${lastStatus}): ${(lastBody || '').slice(0, 160)}`)
+    }
     for (const match of description.matchAll(/(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(?:conformance\s+)?checks/gi)) {
       const value = asNumber(match[1])
       if (value !== CHECKS.length) problems.push(`the repository description claims ${match[1]} checks; the runner defines ${CHECKS.length}`)

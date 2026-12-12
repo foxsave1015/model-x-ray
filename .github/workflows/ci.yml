@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  metadata: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,6 +47,8 @@ jobs:
         run: node scripts/count-checks.mjs
       - name: Check that the repository description matches the measurements
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/count-checks.mjs --remote
         # The About text lives on the server, so every other check in this repository is blind to it: a
         # description outlived the number it described. Unauthenticated GET on a public repo, no secret.
