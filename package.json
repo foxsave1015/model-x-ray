@@ -1,7 +1,7 @@
 {
   "name": "model-x-ray",
-  "version": "0.2.1",
-  "description": "Probe an OpenAI-compatible endpoint in agent shape: tool-call streaming, tool_choice, json_schema, reasoning separation, usage accounting, and error semantics. Offline-verifiable, stdlib only.",
+  "version": "0.2.2",
+  "description": "Detect when an OpenAI-compatible endpoint is not giving you what you paid for: six reseller probes (renamed models, one backend behind many names, stripped system prompts, padded usage, fake context windows) plus 19 agent-shape conformance checks. Offline-verifiable, stdlib only.",
   "type": "module",
   "main": "xray/core.mjs",
   "bin": {
@@ -38,7 +38,9 @@
     "llm",
     "agent",
     "sse",
-    "diagnostics"
+    "diagnostics",
+    "reseller",
+    "model-relay"
   ],
   "author": "foxsave1015",
   "license": "MIT",
@@ -48,5 +50,8 @@
   },
   "homepage": "https://github.com/foxsave1015/model-x-ray#readme",
   "dependencies": {},
-  "devDependencies": {}
+  "devDependencies": {},
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org"
+  }
 }
