@@ -2,6 +2,20 @@
 
 All notable changes.
 
+## [0.2.2] - 2026-12-13
+
+### Changed
+- README rewritten to lead with the reseller story. The 中转站 checks were buried past the midpoint of the
+  page while they are the reason most people would actually run this tool. New opening shows a measured
+  one-backend-many-names catch from the mock catalogue.
+- Two stale numbers fixed while I was in there: the README still said fourteen profiles and nineteen checks
+  (measured: 20 and 25). Same in DISCLAIMER and CONTRIBUTING.
+- `core.mjs` got the `#!/usr/bin/env node` line it has been missing since the `bin` field existed —
+  `npx model-x-ray` is broken on Linux/macOS without it.
+- package.json: publishConfig pinned to registry.npmjs.org (this machine's npmrc points at a mirror; the
+  package belongs on the real registry), description rewritten around the reseller angle, keywords gained
+  `reseller` and `model-relay`.
+
 ## [0.2.1] - 2026-12-13
 
 ### Added

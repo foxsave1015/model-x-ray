@@ -12,7 +12,7 @@ servers and against local inference hosts.
 
 - It does not tell you whether a model is good, safe, or suitable. A server can pass every check here and still
   produce garbage.
-- It does not prove compatibility for your workload. Nineteen checks cover the shapes that break most often, not
+- It does not prove compatibility for your workload. 25 checks cover the shapes that break most often, not
   the whole surface of a rapidly moving, ambiguously specified API.
 - It does not certify anyone else's software. A `fail` here means "this endpoint answered differently than the
   documented shape on this date, from this network". Servers change; re-run before repeating a finding.

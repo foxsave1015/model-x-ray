@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // model-x-ray: probe an OpenAI-compatible endpoint in *agent shape* and report what actually breaks.
 //
 //   node xray/core.mjs --base-url http://127.0.0.1:8080/v1 --model some-model
