@@ -47,6 +47,66 @@ for (const file of DOCS) {
   }
 }
 
+// The repository description ("About") is a claim like any other, and it lives on the server: the file-based
+// counters here never saw it, which is how a description outlived the number it described by several releases.
+// Opt in with --remote (needs network, so it must not be part of the offline default) and CI runs it as its
+// own step. Numbers written as words count too: "Fifteen conformance checks" is a claim.
+const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20 }
+const asNumber = token => (/^\d+$/.test(token) ? Number(token) : WORDS[String(token).toLowerCase()])
+
+if (process.argv.includes('--remote')) {
+  try {
+    // no-cache plus one retry: a control run once read a stale description right after it was changed and the
+    // check passed a lie. Anything that validates a claim held on a server has to defeat the cache in front
+    // of that server, or it is measuring a snapshot of the past.
+    let repo = null
+    let lastStatus = 0
+    let lastBody = ''
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      // CI runs this unauthenticated unless the workflow hands over its own token, and six matrix jobs from
+      // shared runner IPs hit GitHub's rate limit: the call then answers 403 with an error body that has no
+      // description field, which previously surfaced as the misleading "got none".
+      const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN ?? ''
+      const response = await fetch(`https://api.github.com/repos/foxsave1015/model-x-ray?cb=${Date.now()}`, {
+        headers: {
+          accept: 'application/vnd.github+json',
+          'user-agent': 'model-x-ray',
+          'cache-control': 'no-cache',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        signal: AbortSignal.timeout(15_000),
+      })
+      lastStatus = response.status
+      lastBody = await response.text()
+      try { repo = JSON.parse(lastBody) } catch { repo = null }
+      if (response.ok && String(repo?.description ?? '')) break
+      if ([403, 429, 500, 502, 503].includes(response.status)) await new Promise(resolve => setTimeout(resolve, 3000 * (attempt + 1)))
+    }
+    const description = String(repo?.description ?? '')
+    if (!description) {
+      problems.push(`--remote could not read the repository description (http ${lastStatus}): ${(lastBody || '').slice(0, 160)}`)
+    }
+    for (const match of description.matchAll(/(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+(?:conformance\s+)?checks/gi)) {
+      const value = asNumber(match[1])
+      if (value !== CHECKS.length) problems.push(`the repository description claims ${match[1]} checks; the runner defines ${CHECKS.length}`)
+    }
+    for (const match of description.matchAll(/(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+planted\s+mock\s+defects/gi)) {
+      const value = asNumber(match[1])
+      const profiles = (await import('../xray/mock-server.mjs')).PROFILE_LIST.length - 1
+      if (value !== profiles) problems.push(`the repository description claims ${match[1]} planted mock defects; the mock catalogue has ${profiles}`)
+    }
+    if (/(two|three|four|five|six|seven|eight|nine|ten|\d+)\s+mock profiles/gi.test(description)) {
+      const match = description.match(/(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+mock profiles/i)
+      const profiles = (await import('../xray/mock-server.mjs')).PROFILE_LIST.length
+      const value = asNumber(match[1])
+      if (value !== profiles) problems.push(`the repository description claims ${match[1]} mock profiles; the mock catalogue defines ${profiles}`)
+    }
+    console.log(`remote: description claims checked against ${CHECKS.length} checks`)
+  } catch (error) {
+    problems.push(`--remote could not read the repository description: ${error.message}`)
+  }
+}
+
 if (problems.length) {
   console.log('\nCOUNT CHECK FAILED')
   for (const p of problems) console.log(' - ' + p)
