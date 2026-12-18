@@ -464,6 +464,51 @@ export const CHECKS = [
     },
   },
   {
+    id: 'completion-plausible',
+    title: 'completion_tokens are in a sane band for the answer that arrived',
+    async run ({ baseUrl, model, apiKey }) {
+      // The output side of the same accounting trick, and the dearer one: relays bill completion tokens at
+      // several times the prompt rate, so padding the answer count is the better con. It also catches the
+      // invisible-reasoning shape — the gateway runs a chain of thought you never see and bills every
+      // hidden token. Six characters of answer cannot honestly cost three hundred tokens; what "honest"
+      // is depends on the tokenizer, so the band stays generous and only trips the absurd.
+      const { status, json } = await chat(baseUrl, { apiKey, body: { model, max_tokens: 16, messages: [{ role: 'user', content: '请只回答两个字：好的' }] } })
+      if (status >= 400) return unknown(`http ${status}; cannot judge output accounting`, JSON.stringify(json).slice(0, 140))
+      const content = String(json?.choices?.[0]?.message?.content ?? '')
+      const reported = json?.usage?.completion_tokens
+      if (typeof reported !== 'number') return unknown('completion_tokens not reported', 'cannot audit what the endpoint does not disclose')
+      if (!content.trim()) return unknown('empty answer, nothing to size against', 'chat-basic and long-context already report the blank-answer shape')
+      const ceiling = Math.max(16, content.length * 2)
+      if (reported > ceiling) {
+        return fail(`completion_tokens ${reported} for a ${content.length}-character answer (band ceiling ${ceiling})`, 'billed for output you never saw — padded accounting, or a hidden chain-of-thought the relay charges you for')
+      }
+      return pass(`${reported} completion_tokens for ${content.length} characters (ceiling ${ceiling})`)
+    },
+  },
+  {
+    id: 'temperature-honoured',
+    title: 'high temperature changes the answers (not a cached replay)',
+    async run ({ baseUrl, model, apiKey }) {
+      // Six identical "random" numbers at temperature 1.8 is not a cautious model, it is a proxy answering
+      // from a cache or replay log while billing each call. Deliberately no claim about low-temperature
+      // determinism — plenty of honest servers repeat there; this is about a parameter that costs nothing
+      // to honour being dropped anyway.
+      const prompt = '请在心里随机想一个 1 到 1000000 之间的整数，只输出这个数字本身。'
+      const seen = new Set()
+      for (let i = 0; i < 6; i++) {
+        const { status, json } = await chat(baseUrl, { apiKey, body: { model, temperature: 1.8, messages: [{ role: 'user', content: prompt }] } })
+        if (status >= 400) return unknown(`http ${status} at call ${i + 1}; cannot judge sampling`, JSON.stringify(json).slice(0, 140))
+        const text = String(json?.choices?.[0]?.message?.content ?? '').trim()
+        if (!text) return unknown(`empty answer at call ${i + 1}`, 'the probe needs a short direct answer to compare')
+        seen.add(text)
+      }
+      if (seen.size === 1) {
+        return fail('six calls at temperature 1.8, six identical answers', 'either the relay drops the parameter or it answers from a cache while billing each call; a real sampler drawing the same integer six times is not a credible story')
+      }
+      return pass(`${seen.size} distinct answers across six high-temperature calls`)
+    },
+  },
+  {
     id: 'context-cliff-measured',
     title: 'the advertised context window survives a recall probe at that size',
     async run ({ baseUrl, model, apiKey, claimContext }) {

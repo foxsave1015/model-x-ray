@@ -44,8 +44,8 @@ pair does that.
 
 A relay that renames your model, maps ten product names onto one backend, drops your system prompt to
 save tokens, truncates the context it advertises, or pads the counts you pay for will answer
-perfectly and still be cheating. Five of the checks below exist for that case and nothing else; the
-sixth needs you to state the claim being advertised:
+perfectly and still be cheating. Seven of the checks below exist for that case and nothing else; the
+eighth needs you to state the claim being advertised:
 
 | check | what it proves |
 |---|---|
@@ -54,6 +54,8 @@ sixth needs you to state the claim being advertised:
 | `system-role-honoured` | a canary instruction placed in the system message survives the transport |
 | `needle-recall-exact` | a unique code buried mid-prompt comes back verbatim |
 | `usage-plausible` | reported `prompt_tokens` sit in a sane band for the prompt actually sent |
+| `completion-plausible` | reported `completion_tokens` fit the answer that arrived, not an unseen chain of thought |
+| `temperature-honoured` | six high-temperature calls are not six identical answers (a cached replay bills like a live model) |
 | `context-cliff-measured` | opt-in: `--claim-context 32768` walks the recall probe up through the advertised window and reports the size where the needle stops coming back |
 
 What these deliberately do **not** do: ask the model what model it is. Self-reported identity is not
@@ -136,8 +138,8 @@ None of these are model-quality problems. All of them are invisible until an age
 
 ## Proving the checker proves anything
 
-`xray/mock-server.mjs` ships 20 profiles: one conforming control and 19 planted failure modes, each
-copied from a real report. The suite asserts that the control passes all 25 checks, that every bad
+`xray/mock-server.mjs` ships 22 profiles: one conforming control and 21 planted failure modes, each
+copied from a real report. The suite asserts that the control passes all 27 checks, that every bad
 profile turns
 **exactly** its own check red with a message naming the defect, and that the other checks stay green —
 because a detector that turns everything red detects nothing.

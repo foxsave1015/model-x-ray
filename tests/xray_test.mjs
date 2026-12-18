@@ -4,7 +4,7 @@
 //
 // A conformance tool that has only ever been run against a correct endpoint proves nothing: it can be green
 // forever while its parsers are broken. Here every failure mode has a mock profile, and the suite asserts
-// (a) the control profile passes all 15 checks, and (b) each bad profile trips exactly the check that names
+// (a) the control profile passes every check, and (b) each bad profile trips exactly the check that names
 // its bug. All on 127.0.0.1, no external network, deterministic.
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -66,6 +66,8 @@ const EXPECT = [
   ['strips-system-role', 'system-role-honoured', /canary ignored/],
   ['loses-the-needle', 'needle-recall-exact', /needle not recalled/],
   ['inflates-usage', 'usage-plausible', /tokens\/char/],
+  ['pads-completion-tokens', 'completion-plausible', /completion_tokens 300/],
+  ['cached-replay', 'temperature-honoured', /six identical/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
   const { byId } = await probe(profile)
@@ -94,6 +96,8 @@ for (const [profile, expected] of [
   ['strips-system-role', 'system-role-honoured'],
   ['loses-the-needle', 'needle-recall-exact'],
   ['inflates-usage', 'usage-plausible'],
+  ['pads-completion-tokens', 'completion-plausible'],
+  ['cached-replay', 'temperature-honoured'],
 ]) {
   const { out } = await probe(profile)
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)

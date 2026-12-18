@@ -8,30 +8,34 @@ test changes weekly.
 
 | date | host | model | clean | not clean |
 |---|---|---|---|---|
-| 2026-12-12 | 127.0.0.1:8080 | qwen3.8-flash-next-custom-iq3-s | 19/25 | toolcall-index-contiguous(unknown), parallel-tool-calls(fail), error-semantics(fail), image-part-accepted(fail), model-names-diverge(unknown), context-cliff-measured(unknown) |
 
-That row is the local inference engine this author's own QQ bridge talks to, so the findings are not
-hypothetical:
+Nothing yet under the current check set. The local inference engine that produced every row in the history
+section went offline before it could be re-measured, and a nineteen-clean run under the old check count is
+not a run under the new one — pretending otherwise would put the same dishonest arithmetic this file exists
+to avoid right back into the table.
 
-- **`error-semantics` failed, twice, on two separate days.** A request naming `definitely-not-a-model` returns
-  HTTP 200 with a plausible answer. For any harness: a misspelled model id does not fail, it silently changes
-  what answers. `qq-bridge-toolkit` now probes `/models` at start-up because of this.
-- **`image-part-accepted` failed.** A message whose content is an array with an `image_url` part is rejected.
-  The bridge's vision routing therefore cannot point at this host; a text-only host is not a vision host, and
-  the transport says so plainly.
-- **`parallel-tool-calls` failed.** With `parallel_tool_calls` set, exactly one call came back. An agent that
-  expects both actions silently loses one, with no error anywhere in the chain.
-- **`toolcall-index-contiguous` stayed `unknown`.** The model did not emit a tool call for the probe prompt,
-  so the indexing path was never exercised. Recording that as a pass would be the exact fake green this
-  project exists to catch.
+## History: rows measured under smaller check sets
 
-## History: rows measured under a smaller check set
+Earlier runs used fifteen or twenty-five checks and are kept here rather than rescaled, because comparing
+12/15 with 15/19 with 19/25 would be arithmetic nobody can stand behind:
 
-Earlier runs used fifteen checks and are kept here rather than rescaled, because comparing 12/15 with 15/19
-would be dishonest arithmetic:
-
-- 2026-12-13, 127.0.0.1:8080, qwen3.8-flash-next-custom-iq3-s — 12/15 clean; `error-semantics` failed; the two
-  tool-call checks were `unknown`.
+- 2026-12-12, 127.0.0.1:8080, qwen3.8-flash-next-custom-iq3-s — 19/25 clean; `parallel-tool-calls`,
+  `error-semantics` and `image-part-accepted` failed, `toolcall-index-contiguous`, `model-names-diverge` and
+  `context-cliff-measured` stayed unknown. That run is against the local inference engine this author's own
+  QQ bridge talks to, so the findings are not hypothetical:
+  - **`error-semantics` failed, twice, on two separate days.** A request naming `definitely-not-a-model`
+    returns HTTP 200 with a plausible answer. For any harness: a misspelled model id does not fail, it
+    silently changes what answers. `qq-bridge-toolkit` now probes `/models` at start-up because of this.
+  - **`image-part-accepted` failed.** A message whose content is an array with an `image_url` part is
+    rejected. The bridge's vision routing therefore cannot point at this host; a text-only host is not a
+    vision host, and the transport says so plainly.
+  - **`parallel-tool-calls` failed.** With `parallel_tool_calls` set, exactly one call came back. An agent
+    that expects both actions silently loses one, with no error anywhere in the chain.
+  - **`toolcall-index-contiguous` stayed `unknown`.** The model did not emit a tool call for the probe
+    prompt, so the indexing path was never exercised. Recording that as a pass would be the exact fake
+    green this project exists to catch.
+- 2026-12-13, 127.0.0.1:8080, qwen3.8-flash-next-custom-iq3-s — 12/15 clean; `error-semantics` failed; the
+  two tool-call checks were `unknown`.
 
 ## Reports this tool is built around (not reproduced here)
 
