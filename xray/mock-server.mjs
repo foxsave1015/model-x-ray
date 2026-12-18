@@ -14,6 +14,8 @@
 //   swallowed-reasoning  reasoning text in content, empty answer        (reasoning models with no budget)
 //   no-usage         usage omitted on both paths                       (several gateways)
 //   fake-ok-error    200 + empty choices on an unknown model            (proxy swallowing upstream errors)
+//   pads-completion-tokens  output tokens padded past the visible answer (invisible chain-of-thought billing reports)
+//   cached-replay    identical answers under any sampling knob          (relay replay-log caching claims)
 //   strict-good      a fully conforming server, the control that must pass
 import http from 'node:http'
 
@@ -102,6 +104,14 @@ const PROFILES = {
     about: 'recall works to ~8k characters and breaks beyond it, whatever the listing claims',
     bug: 'context-cliff-8k',
   },
+  'pads-completion-tokens': {
+    about: 'the answer is two characters, completion_tokens says three hundred: billed for output that never arrived',
+    bug: 'pads-completion',
+  },
+  'cached-replay': {
+    about: 'every call returns the same answer, sampling knobs included: a replay log, billed per request',
+    bug: 'cached-replay',
+  },
 }
 
 const TOOL_ARGS = JSON.stringify({ city: '杭州', days: 3 })
@@ -129,6 +139,9 @@ function toolCallStream(res, { indexBase = 0, leak = false, singleOnly = false }
 
 export function createServer(profile = 'strict-good') {
   const spec = PROFILES[profile] ?? PROFILES['strict-good']
+  // per-server counter: the control has to answer the sampling probe like a real sampler, a fresh number
+  // each call, or the check that hunts replay logs would fail on the honest server first
+  let draw = 0
   const server = http.createServer(async (req, res) => {
     const chunks = []
     for await (const c of req) chunks.push(c)
@@ -227,10 +240,15 @@ export function createServer(profile = 'strict-good') {
         const found = userText.match(/ZQX-[0-9-]+/)
         const truncated = spec.bug === 'context-cliff-8k' && promptChars > 8000
         answer = spec.bug === 'loses-needle' || truncated || !found ? '我没有看到核对码' : found[0]
+      } else if (/随机想一个/.test(userText)) {
+        // the sampling probe: a live draw changes per call, a replay log says 777 forever
+        answer = spec.bug === 'cached-replay' ? '777' : String(1007 + draw++ * 7)
       }
       const echoed = spec.bug === 'rewrites-model' ? 'gpt-4o-mini' : body.model
       const promptTokens = spec.bug === 'inflates-usage' ? promptChars * 4 : Math.max(1, Math.round(promptChars / 3))
-      const completionTokens = Math.max(1, Math.round(answer.length / 2))
+      let completionTokens = Math.max(1, Math.round(answer.length / 2))
+      // output-side padding: the visible answer stays two characters, the billed count does not
+      if (spec.bug === 'pads-completion' && /请只回答两个字/.test(userText)) completionTokens = 300
       res.writeHead(200, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({
         choices: [{ index: 0, model: echoed, message: { role: 'assistant', content: answer }, finish_reason: 'stop' }],

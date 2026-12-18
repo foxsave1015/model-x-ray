@@ -12,7 +12,7 @@ servers and against local inference hosts.
 
 - It does not tell you whether a model is good, safe, or suitable. A server can pass every check here and still
   produce garbage.
-- It does not prove compatibility for your workload. 25 checks cover the shapes that break most often, not
+- It does not prove compatibility for your workload. 27 checks cover the shapes that break most often, not
   the whole surface of a rapidly moving, ambiguously specified API.
 - It does not certify anyone else's software. A `fail` here means "this endpoint answered differently than the
   documented shape on this date, from this network". Servers change; re-run before repeating a finding.
@@ -39,10 +39,10 @@ breaks and gets fixed constantly, which is exactly why the tool exists.
 
 ## The reseller probes: what they can and cannot show
 
-`response-echoes-model`, `model-names-diverge`, `system-role-honoured`, `needle-recall-exact` and
-`usage-plausible` look at the transport and the arithmetic, not at the weights. A pass means none of the five
-cheap forms of cheating were observable in this run; it does not certify that the endpoint serves the model it
-claims. A fail on `model-names-diverge` means two ids answered with byte-identical content *and* identical
+`response-echoes-model`, `model-names-diverge`, `system-role-honoured`, `needle-recall-exact`,
+`usage-plausible`, `completion-plausible` and `temperature-honoured` look at the transport and the arithmetic,
+not at the weights. A pass means none of the seven cheap forms of cheating were observable in this run; it
+does not certify that the endpoint serves the model it claims. A fail on `model-names-diverge` means two ids answered with byte-identical content *and* identical
 usage - strong evidence of one backend behind two names, still not proof of which backend.
 
 `needle-recall-exact` and `context-cliff-measured` measure degradation against a stated window. The model
@@ -50,6 +50,10 @@ itself can fail to copy a code it was shown, especially at the far end of a long
 question to ask the provider, not a verdict of fraud. `usage-plausible` uses a deliberately loose band
 (0.15-2 tokens per character) chosen so that only absurd padding trips it; a legitimate tokenizer can sit near
 either edge for unusual scripts, and the evidence line shows the ratio so you can judge it yourself.
+`completion-plausible` keeps the same spirit on the output side (a ceiling of two tokens per visible character,
+never below 16) — a server that bills hidden reasoning will trip it, and that is the point, but an exotic
+tokenizer could too, so the evidence line carries both counts. `temperature-honoured` fails only on six
+identical answers at temperature 1.8; a relay that drops the knob but samples honestly still passes.
 
 We do not ask the model which model it is and do not report the answer. Small models name big ones when
 asked, and the question is answerable by a prompt injected upstream.

@@ -2,6 +2,26 @@
 
 All notable changes.
 
+## [0.3.0] - 2026-12-18
+
+### Added
+- Two probes on the output side of the billing story: `completion-plausible` (six characters of answer
+  cannot honestly cost three hundred tokens — the invisible chain-of-thought shape relays get accused of)
+  and `temperature-honoured` (six identical answers at temperature 1.8 is a replay log, not a sampler, and
+  each of the six got billed). Output tokens cost several times what prompt tokens cost, so padding the
+  answer count is the dearer con of the two.
+- Mock profiles `pads-completion-tokens` and `cached-replay` to prove each new check fails exactly once
+  where it should; the control now answers the sampling probe with a fresh draw per call, because a control
+  that cannot pass its own check proves nothing.
+
+### Notes
+- The two AstrBot entries in the report list were checked against 4.29.4 source and the confirmation is
+  written into the README and findings: failed tools fed back as error text, malformed arguments swallowed
+  into `{}` with their own inline issue citations. A harness absorbing a broken transport, in the vendor's
+  own code.
+- 27 checks, 22 profiles, 75 suite assertions — recounted by the counter, not remembered. The 2026-12-12
+  row in findings moved to the history section under its 19/25 label rather than being rescaled.
+
 ## [0.2.2] - 2026-12-13
 
 ### Changed
