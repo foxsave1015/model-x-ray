@@ -2,7 +2,7 @@
 
 All notable changes.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-18
 
 ### Added
 - Two probes on the output side of the billing story: `completion-plausible` (six characters of answer
@@ -15,6 +15,10 @@ All notable changes.
   that cannot pass its own check proves nothing.
 
 ### Notes
+- The two AstrBot entries in the report list were checked against 4.29.4 source and the confirmation is
+  written into the README and findings: failed tools fed back as error text, malformed arguments swallowed
+  into `{}` with their own inline issue citations. A harness absorbing a broken transport, in the vendor's
+  own code.
 - 27 checks, 22 profiles, 75 suite assertions — recounted by the counter, not remembered. The 2026-12-12
   row in findings moved to the history section under its 19/25 label rather than being rescaled.
 
