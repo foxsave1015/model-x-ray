@@ -134,6 +134,14 @@ up in user reports instead:
 - a plugin whose failed tool call left the message queue blocked forever (AstrBot #11040)
 - streaming hosts that never send `data: [DONE]`, so a client waits for a terminator that does not exist
 
+The AstrBot source confirms both of its rows, and shows what patching-around looks like from the inside.
+In 4.29.4, a tool that throws is caught and fed back to the model as `error: <message>` so the loop keeps
+turning — the shape #11040 demanded. And when `function.arguments` arrives as malformed JSON, the parser
+logs an error and substitutes `{}` (their code cites #1454 and #1359 for exactly this class of transport
+corruption). The conversation survives; the tool runs with empty arguments. That is a harness absorbing a
+broken transport — the model was never told its arguments arrived truncated. A check like
+`toolcall-args-parse` exists so you find out *before* a framework quietly papers over it.
+
 None of these are model-quality problems. All of them are invisible until an agent stops working.
 
 ## Proving the checker proves anything

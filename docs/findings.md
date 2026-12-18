@@ -49,4 +49,9 @@ Quoted as reports, because they are why the checks exist:
 - hosts that never send `data: [DONE]` — reported across Ollama-class deployments
 - a popular runner described as unusable below 4 GB of RAM — openclaw PR #35484
 
+The two AstrBot rows were checked against 4.29.4 source: the tool loop feeds a thrown tool back to the
+model as `error: <message>` (the #11040 fix shape), and `provider/sources/openai_source.py` swallows
+malformed tool arguments into `{}` with an inline citation of #1454 — a harness quietly absorbing transport
+corruption, which is precisely what `toolcall-args-parse` flags at the endpoint instead.
+
 Nothing above has been reproduced by this repository unless it appears in the table.
