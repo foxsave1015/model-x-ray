@@ -2,6 +2,23 @@
 
 All notable changes.
 
+## [0.4.0] - 2026-12-19
+
+### Added
+- `truncation-signal`: ask for `max_tokens=1` and require `finish_reason=length`. Measured on the local engine:
+  an empty message plus `length` - the honest shape. A host that returns a truncated reply marked `stop` hides
+  the cut from every layer above the transport, and the agent then parses half a JSON object, closes a tool call
+  early, or trusts a sentence that ends mid-word. This is the cheapest of the reseller tells to miss, because the
+  answer looks complete.
+
+### Notes
+- A draft check (`reasoning-usage-disclosed`) was dropped rather than shipped: `completion-plausible` from 0.3.0
+  already catches hidden chain of thought being billed, by bounding the billed output against the visible answer
+  instead of demanding a `reasoning_tokens` field. Two probes for one symptom is how a check suite becomes noise.
+- The conforming control now reports `length` when capped, so the new check has been shown able to pass, not
+  only to fire. Conversely `ignores-max-tokens` now reddens two checks (`max-tokens-respected` and
+  `truncation-signal`) because a server that ignores the cap also mislabels the truncated reply as complete.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

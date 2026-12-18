@@ -104,6 +104,10 @@ const PROFILES = {
     about: 'recall works to ~8k characters and breaks beyond it, whatever the listing claims',
     bug: 'context-cliff-8k',
   },
+  'reports-stop-when-cut': {
+    about: 'max_tokens cuts the reply but the answer is reported as a clean stop',
+    bug: 'hides-truncation',
+  },
   'pads-completion-tokens': {
     about: 'the answer is two characters, completion_tokens says three hundred: billed for output that never arrived',
     bug: 'pads-completion',
@@ -176,6 +180,10 @@ export function createServer(profile = 'strict-good') {
     const toolChoice = body.tool_choice
 
     // strict-shape profiles refuse or mangle one request shape each; every one targets a single check
+    if (spec.bug === 'hides-truncation' && Number(body.max_tokens) === 1) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ choices: [{ index: 0, model: body.model, message: { role: 'assistant', content: '长江发源于' }, finish_reason: 'stop' }], usage: { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 } }))
+    }
     if (spec.bug === 'strict-unknown-fields' && Object.keys(body).some(k => !KNOWN_FIELDS.has(k))) {
       res.writeHead(400, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({ error: { message: 'unknown request field', type: 'invalid_request_error' } }))
@@ -244,6 +252,9 @@ export function createServer(profile = 'strict-good') {
         // the sampling probe: a live draw changes per call, a replay log says 777 forever
         answer = spec.bug === 'cached-replay' ? '777' : String(1007 + draw++ * 7)
       }
+      // a conforming server admits the cut: max_tokens=1 leaves nothing to say and reports length
+      const capped = Number(body.max_tokens) === 1
+      if (capped) answer = ''
       const echoed = spec.bug === 'rewrites-model' ? 'gpt-4o-mini' : body.model
       const promptTokens = spec.bug === 'inflates-usage' ? promptChars * 4 : Math.max(1, Math.round(promptChars / 3))
       let completionTokens = Math.max(1, Math.round(answer.length / 2))
@@ -251,7 +262,7 @@ export function createServer(profile = 'strict-good') {
       if (spec.bug === 'pads-completion' && /请只回答两个字/.test(userText)) completionTokens = 300
       res.writeHead(200, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({
-        choices: [{ index: 0, model: echoed, message: { role: 'assistant', content: answer }, finish_reason: 'stop' }],
+        choices: [{ index: 0, model: echoed, message: { role: 'assistant', content: answer }, finish_reason: capped ? 'length' : 'stop' }],
         usage: spec.bug === 'missing-usage' ? undefined : { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens },
       }))
     }
