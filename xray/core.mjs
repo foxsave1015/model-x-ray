@@ -373,6 +373,26 @@ export const CHECKS = [
       return fail(`stream ended with ${events.length} event(s), no finish_reason and no [DONE]`, 'a truncated answer arrives looking complete')
     },
   },
+  {
+    id: 'truncation-signal',
+    title: 'a completion cut by max_tokens says so with finish_reason=length',
+    async run ({ baseUrl, model, apiKey }) {
+      // Measured on the local engine: max_tokens=1 comes back with an empty message and finish_reason "length".
+      // A host that hands back a half-finished answer labelled "stop" makes the cut invisible to everything
+      // above the transport - the agent cannot tell "the model chose to stop" from "the cap bit", so it
+      // parses truncated JSON, closes a tool call early, or believes a sentence that ends mid-word.
+      const { status, json } = await chat(baseUrl, { apiKey, body: { model, max_tokens: 1, messages: [{ role: 'user', content: '用三百字介绍长江流域的地理与人文。' }] } })
+      if (status >= 400) return unknown(`http ${status}; cannot judge the truncation signal`, JSON.stringify(json).slice(0, 140))
+      const choice = json?.choices?.[0]
+      const finish = choice?.finish_reason
+      const content = String(choice?.message?.content ?? '')
+      const reported = json?.usage?.completion_tokens
+      if (finish === 'length') return pass(`finish_reason=length, ${content.length} chars returned, completion_tokens=${reported ?? 'unreported'}`)
+      if (finish === 'stop' && content.length > 0) return fail(`finish_reason=stop with max_tokens=1 (${content.length} chars: "${content.slice(0, 30)}")`, 'the answer was cut and the transport calls it complete')
+      if (!finish) return fail('no finish_reason at all on a capped completion', 'nothing above the transport can tell a truncated reply from a finished one')
+      return unknown(`finish_reason=${finish}`, 'not stop/length; reported rather than judged')
+    },
+  },
   // ---- reseller probes: does this endpoint sell you what it claims? -------------------------------------
   // These exist because a "中转站" can be honest about the URL and dishonest about everything behind it:
   // rewriting the model field, mapping ten product names onto one small backend, stripping your system

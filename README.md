@@ -100,6 +100,7 @@ whether an error is reported as an error.
 | `image-part-accepted` | a `content` array with an `image_url` part is accepted by the transport |
 | `max-tokens-respected` | `max_tokens` bounds the completion and the reported usage agrees |
 | `stream-abort-visible` | a stream torn mid-flight is reported, not passed as a short answer |
+| `truncation-signal` | a completion cut by `max_tokens` reports `finish_reason=length` |
 
 Three failures measured on a real local endpoint are the reason this section exists:
 
@@ -146,8 +147,8 @@ None of these are model-quality problems. All of them are invisible until an age
 
 ## Proving the checker proves anything
 
-`xray/mock-server.mjs` ships 22 profiles: one conforming control and 21 planted failure modes, each
-copied from a real report. The suite asserts that the control passes all 27 checks, that every bad
+`xray/mock-server.mjs` ships 23 profiles: one conforming control and 22 planted failure modes, each
+copied from a real report. The suite asserts that the control passes all 28 always-on checks, that every bad
 profile turns
 **exactly** its own check red with a message naming the defect, and that the other checks stay green —
 because a detector that turns everything red detects nothing.

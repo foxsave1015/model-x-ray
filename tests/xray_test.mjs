@@ -67,6 +67,7 @@ const EXPECT = [
   ['loses-the-needle', 'needle-recall-exact', /needle not recalled/],
   ['inflates-usage', 'usage-plausible', /tokens\/char/],
   ['pads-completion-tokens', 'completion-plausible', /completion_tokens 300/],
+  ['reports-stop-when-cut', 'truncation-signal', /finish_reason=stop with max_tokens=1/],
   ['cached-replay', 'temperature-honoured', /six identical/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
@@ -90,7 +91,10 @@ console.log('\n3) unrelated checks must not collide (specificity, not blanket re
 for (const [profile, expected] of [
   ['rejects-unknown-fields', 'unknown-field-tolerance'],
   ['rejects-image-parts', 'image-part-accepted'],
-  ['ignores-max-tokens', 'max-tokens-respected'],
+  // ignoring the cap and mislabelling the cut are two observable faces of one defect, so this profile is
+  // expected to redden both checks; naming both keeps the assertion honest instead of loosening it
+  ['ignores-max-tokens', 'max-tokens-respected,truncation-signal'],
+  ['reports-stop-when-cut', 'truncation-signal'],
   ['rewrites-model-field', 'response-echoes-model'],
   ['one-backend-many-names', 'model-names-diverge'],
   ['strips-system-role', 'system-role-honoured'],
