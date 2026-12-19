@@ -606,6 +606,37 @@ export const CHECKS = [
     },
   },
   {
+    id: 'billing-output-parity',
+    title: 'the same visible answer is billed the same on the JSON path and the streaming path',
+    async run ({ baseUrl, model, apiKey }) {
+      // The prompt-side parity check reconciles what goes in; this one reconciles what comes out. Same
+      // relay, same trick, other book: the JSON body and the closing SSE chunk can disagree on
+      // completion_tokens by a hair — enough that two receipts for one answer never add up to one story,
+      // and small enough that no per-road plausibility band would ever blink. But a sampler is allowed to
+      // answer differently on the second call, and then the counts legitimately differ. So the text is
+      // compared first: same words, different bill is a finding; different words is not our business.
+      const prompt = '请用一句话介绍上海外滩。'
+      const plain = await chat(baseUrl, { apiKey, body: { model, messages: [{ role: 'user', content: prompt }] } })
+      const streamed = await chatStream(baseUrl, { apiKey, body: { model, stream: true, messages: [{ role: 'user', content: prompt }] } })
+      if (plain.status >= 400 || streamed.status >= 400) return unknown(`JSON path http ${plain.status}, stream http ${streamed.status}`, 'cannot reconcile billing on a path that errors')
+      if (!streamed.sawDone) return unknown('the stream never finished cleanly', 'a torn stream has no trustworthy final usage chunk; stream-deltas already reports the tear')
+      const cu = plain.json?.usage?.completion_tokens
+      const scu = streamed.events.map(e => e.usage).find(Boolean)?.completion_tokens
+      if (typeof cu !== 'number' || typeof scu !== 'number') return unknown(`completion_tokens reported: json=${cu ?? 'none'} stream=${scu ?? 'none'}`, 'cannot reconcile what the endpoint does not disclose on both roads')
+      const jsonText = String(plain.json?.choices?.[0]?.message?.content ?? '').trim()
+      let streamText = ''
+      for (const e of streamed.events) {
+        const piece = e?.choices?.[0]?.delta?.content
+        if (typeof piece === 'string') streamText += piece
+      }
+      streamText = streamText.trim()
+      if (!jsonText || !streamText) return unknown('a path answered with no visible text', 'nothing to reconcile the output bill against')
+      if (jsonText !== streamText) return unknown(`the two roads answered different text (${jsonText.length} vs ${streamText.length} characters) and billed ${cu} vs ${scu} completion_tokens`, 'a sampler that answers differently may cost differently; this checks only the same-answer case — honest variety, not a billing split')
+      if (cu !== scu) return fail(`identical ${jsonText.length}-character answer billed completion_tokens ${cu} on the JSON path and ${scu} on the streaming path`, 'one generation cannot have two output bills; the relay keeps separate books per transport and at least one is padded')
+      return pass(`completion_tokens ${cu} on both paths for the same ${jsonText.length}-character answer`)
+    },
+  },
+  {
     id: 'context-cliff-measured',
     title: 'the advertised context window survives a recall probe at that size',
     async run ({ baseUrl, model, apiKey, claimContext }) {
