@@ -147,9 +147,9 @@ None of these are model-quality problems. All of them are invisible until an age
 
 ## Proving the checker proves anything
 
-`xray/mock-server.mjs` ships 23 profiles: one conforming control and 22 planted failure modes, each
-copied from a real report. The suite asserts that the control passes all 28 always-on checks, that every bad
-profile turns
+`xray/mock-server.mjs` ships 25 profiles: one conforming control and 24 planted failure modes, each
+copied from a real report. The suite asserts that the control passes all 29 always-on checks (30 minus the
+opt-in context cliff), that every bad profile turns
 **exactly** its own check red with a message naming the defect, and that the other checks stay green —
 because a detector that turns everything red detects nothing.
 

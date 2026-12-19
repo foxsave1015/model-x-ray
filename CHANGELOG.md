@@ -2,6 +2,20 @@
 
 All notable changes.
 
+## [0.5.0] - 2026-12-19
+
+### Added
+- `stream-usage-plausible`: the same audit `completion-plausible` runs on a normal response, now applied to
+  the final SSE `usage` chunk. Plenty of relays stream an honest answer and then bill a padded token count
+  in the chunk that closes the stream — same con, different road, and the old check could not see it because
+  it only read the non-streaming shape. Mock profile `stream-pads-usage` proves it.
+- `cache-ttl-replay`: six identical answers forever is `cached-replay`'s crude bug; the realistic one answers
+  fresh *after a window*. A burst of six identical replies that goes fresh partway through, with usage
+  identical across the frozen stretch, is a replay cache with a TTL masquerading as sampling. The probe
+  deliberately phrases itself differently from `temperature-honoured` — a cache keys on the request text, and
+  two checks sharing one probe sentence share one cache window. Mock profile `cached-ttl` keys its replay
+  per request so each probe gets its own honest count.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
