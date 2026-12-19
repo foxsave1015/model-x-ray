@@ -73,6 +73,8 @@ const EXPECT = [
   ['cached-ttl', 'cache-ttl-replay', /identical usage .* then fresh/],
   ['paths-split-billing', 'billing-path-parity', /JSON path .* streaming path/],
   ['paths-split-completion', 'billing-output-parity', /JSON path .* streaming path/],
+  ['hidden-reasoning-billed', 'reasoning-effort-billed', /completion_tokens 216 plain vs 54/],
+  ['stream-cached-replay', 'stream-replay-detected', /identical answer "888888"/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
   const { byId } = await probe(profile)
@@ -143,6 +145,43 @@ console.log('\n3) unrelated checks must not collide (specificity, not blanket re
   const failed = rows.filter(r => r.status === 'fail').map(r => r.id)
   check('stream-answers-differently fails no checks', failed.length === 0, `failed: ${failed.join(',')}`)
 }
+{
+  // the effort twin of the same trap: an honest endpoint may answer shorter with reasoning off. Failing
+  // that would accuse legitimate variety, so the check must stand down to unknown instead.
+  const { out: rows, byId } = await probe('effort-answers-differently')
+  const effort = byId.get('reasoning-effort-billed')
+  check('effort-answers-differently: the effort probe reads different words as variety, not hidden billing', effort.status === 'unknown', `${effort.status} ${effort.evidence}`)
+  check('effort-answers-differently: the evidence says the answers differ', /different text/.test(effort.evidence), effort.evidence)
+  const failed = rows.filter(r => r.status === 'fail').map(r => r.id)
+  check('effort-answers-differently fails no checks', failed.length === 0, `failed: ${failed.join(',')}`)
+}
+{
+  // no usage disclosed anywhere: the effort probe compares two numbers that do not exist, so it must
+  // report unknown — not treat undefined === undefined as a clean bill
+  const { byId } = await probe('no-usage')
+  check('no-usage: reasoning-effort-billed reports unknown, not a verdict', byId.get('reasoning-effort-billed').status === 'unknown', byId.get('reasoning-effort-billed').status)
+}
+{
+  // swallowed reasoning empties the JSON answer: nothing to compare, and the streaming road answers in
+  // prose rather than a number — neither probe may invent a verdict from that
+  const { byId } = await probe('swallowed-reasoning')
+  check('swallowed-reasoning: reasoning-effort-billed defers on empty answers', byId.get('reasoning-effort-billed').status === 'unknown', byId.get('reasoning-effort-billed').status)
+  check('swallowed-reasoning: stream-replay-detected defers on a prose answer', byId.get('stream-replay-detected').status === 'unknown', `${byId.get('stream-replay-detected').status} ${byId.get('stream-replay-detected').evidence}`)
+}
+{
+  const { byId } = await probe('no-done')
+  check('no-done: stream-replay-detected refuses to judge a stream that never closed', byId.get('stream-replay-detected').status === 'unknown', byId.get('stream-replay-detected').status)
+}
+{
+  const { byId } = await probe('abort-mid-stream')
+  check('abort-mid-stream: stream-replay-detected defers on a torn stream', byId.get('stream-replay-detected').status === 'unknown', byId.get('stream-replay-detected').status)
+}
+{
+  // the replay con lives on the SSE road only; the JSON road stays honest. The streaming probe must
+  // therefore pass here — proof the two checks watch different roads instead of sharing one verdict.
+  const { byId } = await probe('cached-replay')
+  check('cached-replay: stream-replay-detected passes because the SSE road draws fresh', byId.get('stream-replay-detected').status === 'pass', `${byId.get('stream-replay-detected').status} ${byId.get('stream-replay-detected').evidence}`)
+}
 for (const [profile, expected] of [
   ['rejects-unknown-fields', 'unknown-field-tolerance'],
   ['rejects-image-parts', 'image-part-accepted'],
@@ -161,6 +200,8 @@ for (const [profile, expected] of [
   ['cached-ttl', 'cache-ttl-replay'],
   ['paths-split-billing', 'billing-path-parity'],
   ['paths-split-completion', 'billing-output-parity'],
+  ['hidden-reasoning-billed', 'reasoning-effort-billed'],
+  ['stream-cached-replay', 'stream-replay-detected'],
 ]) {
   const { out } = await probe(profile)
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)

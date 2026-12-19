@@ -19,6 +19,9 @@
 //   paths-split-billing  same prompt billed differently per transport   (relay two-books accounting reports)
 //   paths-split-completion  identical answer billed different completion_tokens per transport (same family)
 //   stream-answers-differently  the two transports return different text for one prompt (parity must defer)
+//   hidden-reasoning-billed  same words, plain bill carries a hidden chain of thought (band-evading padding)
+//   stream-cached-replay  JSON road samples live, SSE road replays a recording  (relay per-road caching claims)
+//   effort-answers-differently  effort=none changes the answer text: honest variety, the probe must defer
 //   strict-good      a fully conforming server, the control that must pass
 import http from 'node:http'
 
@@ -138,6 +141,18 @@ const PROFILES = {
   'stream-answers-differently': {
     about: 'the streaming road answers the parity probe with different text than the JSON road: honest sampling, not accounting',
     bug: 'stream-differs',
+  },
+  'hidden-reasoning-billed': {
+    about: 'both calls return the same padded answer and each bill clears the per-character band; only reasoning_effort=none reveals the hidden chain of thought in the plain bill',
+    bug: 'hidden-reasoning-billed',
+  },
+  'stream-cached-replay': {
+    about: 'the JSON road samples honestly while the SSE road answers its sampling probe from a recording, billed per call',
+    bug: 'stream-replay',
+  },
+  'effort-answers-differently': {
+    about: 'reasoning_effort=none changes the answer text itself: honest variety, so the effort-billing probe must defer instead of accusing',
+    bug: 'effort-differs',
   },
 }
 
@@ -268,12 +283,20 @@ export function createServer(profile = 'strict-good') {
       let answer = '你好,世界'
       if (/ZQX-7731/.test(systemText) && /PING_CANARY/.test(userText)) {
         answer = spec.bug === 'system-stripped' ? 'pong' : 'ZQX-7731'
+      } else if (/广州塔/.test(userText)) {
+        // the effort-billing probe's question: a fixed sentence, so the two calls differ only in the knob —
+        // unless the profile is the honest-variety control, where the knob changes the words themselves
+        answer = spec.bug === 'effort-differs' && body.reasoning_effort === 'none' ? '广州塔位于海珠区。' : '广州塔位于广州市海珠区。'
       } else if (/which model you are/i.test(userText)) {
         answer = spec.bug === 'same-backend' ? '我是同一个后端。' : `我是 ${body.model || 'unknown'}。`
       } else if (/核对码/.test(userText)) {
         const found = userText.match(/ZQX-[0-9-]+/)
         const truncated = spec.bug === 'context-cliff-8k' && promptChars > 8000
         answer = spec.bug === 'loses-needle' || truncated || !found ? '我没有看到核对码' : found[0]
+      } else if (/六位数/.test(userText)) {
+        // the streaming replay probe asks on the JSON road too (other checks share the sampler); this road
+        // always draws fresh, even on the profile whose SSE road replays — that split is the whole defect
+        answer = String(100001 + draw++ * 7)
       } else if (/随机想一个/.test(userText)) {
         // the sampling probe: a live draw changes per call, a replay log says 777 forever, and the meaner
         // cache answers identically inside a window then goes fresh — keyed per request, like a real cache is
@@ -293,6 +316,14 @@ export function createServer(profile = 'strict-good') {
       let completionTokens = Math.max(1, Math.round(answer.length / 2))
       // output-side padding: the visible answer stays two characters, the billed count does not
       if (spec.bug === 'pads-completion' && /请只回答两个字/.test(userText)) completionTokens = 300
+      // the meaner hidden-reasoning con: the visible answer is padded on BOTH calls until the per-character
+      // band clears (ratio exactly 2, never above), so completion-plausible waves it through. The plain bill
+      // carries a hidden chain of thought on top; effort=none bills the same words honestly. Only the
+      // differential between the two bills can see this — neither road's numbers look wrong alone.
+      if (spec.bug === 'hidden-reasoning-billed' && /广州塔/.test(userText)) {
+        answer = answer + '补充'.repeat(48)
+        completionTokens = body.reasoning_effort === 'none' ? Math.max(1, Math.round(answer.length / 2)) : answer.length * 2
+      }
       res.writeHead(200, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({
         choices: [{ index: 0, model: echoed, message: { role: 'assistant', content: answer }, finish_reason: capped ? 'length' : 'stop' }],
@@ -313,7 +344,14 @@ export function createServer(profile = 'strict-good') {
     // the default streamed body, and its honest completion count, computed from the same formula the JSON
     // road uses. Two transports that deliver the same string cannot report different output-token counts,
     // so anything else the two roads say is either a planted defect or a genuinely different answer
-    const answerPieces = spec.bug === 'stream-differs' && /上海外滩/.test(streamUser) ? ['上海外滩', '在黄浦江边。'] : ['你好', ',世界']
+    // the SSE-side replay: its own probe phrasing gets one recorded answer forever, while the JSON road
+    // keeps drawing fresh — the split between roads is the defect, so the pad must not leak into other probes
+    // an honest stream answers the six-digit probe with a fresh draw too, or the control would fail the
+    // replay check first — computed once per request so both pieces come from the same number
+    const streamSix = String(100001 + draw++ * 7)
+    const answerPieces = spec.bug === 'stream-replay' && /六位数/.test(streamUser) ? ['888', '888']
+      : /六位数/.test(streamUser) ? [streamSix.slice(0, 3), streamSix.slice(3)]
+        : spec.bug === 'stream-differs' && /上海外滩/.test(streamUser) ? ['上海外滩', '在黄浦江边。'] : ['你好', ',世界']
     const honestCompletion = Math.max(1, Math.round(answerPieces.join('').length / 2))
     // the streaming billing con: the visible deltas stay short, the closing chunk bills 300 completion
     // tokens — padded but internally consistent, so usage-counts waves it through and only the audit against

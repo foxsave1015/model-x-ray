@@ -2,7 +2,7 @@
 //
 //   node scripts/mutation-test.mjs
 //
-// 93 green assertions only prove the suite passes today. A check whose logic can be deleted without turning
+// 116 green assertions only prove the suite passes today. A check whose logic can be deleted without turning
 // anything red is decoration. Each mutant below is a real semantic flip taken verbatim from the source —
 // comparison inverted, guard removed, threshold nudged — grouped by which file gets broken. Mock-side flips
 // are cross-validation: if a planted defect stops being planted and no assertion blinks, the profile was
@@ -49,6 +49,19 @@ const MUTATIONS = [
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `spec.bug === 'inflates-usage' ? streamPromptChars * 4 : honestPrompt`, replace: `spec.bug === 'inflates-usage' ? honestPrompt : honestPrompt`, note: 'inflation dropped on the streaming road only — the two paths drift apart' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `answer = spec.bug === 'system-stripped' ? 'pong' : 'ZQX-7731'`, replace: `answer = spec.bug === 'system-stripped' ? 'ZQX-7731' : 'pong'`, note: 'system-strip profile swapped with the control' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `spec.bug === 'inflates-usage' ? promptChars * 4`, replace: `spec.bug === 'inflates-usage' ? promptChars`, note: 'inflated usage no longer inflated' },
+  { group: 'effort-billing', file: 'xray/core.mjs', find: `if (pu > qu * 1.5 + 8) return fail`, replace: `if (false) return fail`, note: 'reasoning-effort verdict branch deleted' },
+  { group: 'effort-billing', file: 'xray/core.mjs', find: `if (pu > qu * 1.5 + 8) return fail`, replace: `if (pu > qu * 8 + 8) return fail`, note: 'effort threshold loosened until the 216-vs-54 hidden pad slips through' },
+  { group: 'effort-billing', file: 'xray/core.mjs', find: `if (pt !== qt) return unknown`, replace: `if (false) return unknown`, note: 'same-text guard removed — honest variety with effort=none dressed up as hidden billing' },
+  { group: 'effort-billing', file: 'xray/core.mjs', find: `if (typeof pu !== 'number' || typeof qu !== 'number') return unknown`, replace: `if (false) return unknown`, note: 'missing-usage guard removed, undefined compared as equal' },
+  { group: 'effort-billing', file: 'xray/core.mjs', find: `if (!pt || !qt) return unknown`, replace: `if (false) return unknown`, note: 'empty-answer guard removed, blank text billed as a clean pair' },
+  { group: 'stream-replay', file: 'xray/core.mjs', find: `if (draws[0] === draws[1]) return fail`, replace: `if (false) return fail`, note: 'stream-replay verdict branch deleted' },
+  { group: 'stream-replay', file: 'xray/core.mjs', find: `if (draws[0] === draws[1]) return fail`, replace: `if (draws[0] !== draws[1]) return fail`, note: 'replay verdict inverted — honest fresh draws accused' },
+  { group: 'stream-replay', file: 'xray/core.mjs', find: `if (!/^\\d{6}$/.test(text)) return unknown`, replace: `if (false) return unknown`, note: 'digit-shape guard removed — a repeated prose answer convicted as replay' },
+  { group: 'stream-replay', file: 'xray/core.mjs', find: `for (let i = 0; i < 2; i++)`, replace: `for (let i = 0; i < 1; i++)`, note: 'second streaming draw dropped, replay undetectable' },
+  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `? ['888', '888']`, replace: `? ['888', '889']`, note: 'stream-replay profile draws fresh — the con it plants is gone' },
+  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `completionTokens = body.reasoning_effort === 'none' ? Math.max(1, Math.round(answer.length / 2)) : answer.length * 2`, replace: `completionTokens = Math.max(1, Math.round(answer.length / 2))`, note: 'hidden-reasoning profile bills both calls alike — the differential con is gone' },
+  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `answer = spec.bug === 'effort-differs' && body.reasoning_effort === 'none' ? '广州塔位于海珠区。' : '广州塔位于广州市海珠区。'`, replace: `answer = '广州塔位于广州市海珠区。'`, note: 'effort-variety control stops varying — honest-variety coverage lost' },
+  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `const streamSix = String(100001 + draw++ * 7)`, replace: `const streamSix = '888888'`, note: 'honest streams replay a constant — every control falsely accused' },
 ]
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xray-mut-'))

@@ -5,20 +5,19 @@ should be able to *show* it, not argue about it.
 
 ## Now
 
-v0.6.1 adds `billing-output-parity` — the other half of the two-books trick. `billing-path-parity` (0.6.0)
-reconciles what goes in: one prompt, two transports, two `prompt_tokens` = two books. The new check
-reconciles what comes out: the same visible answer billed different `completion_tokens` down each road,
-proven by the `paths-split-completion` profile. The subtler half is restraint: when the two roads answer
-*different text* (the `stream-answers-differently` profile), the check reports unknown instead of failing —
-a sampler changing its mind is not an accounting crime, and an audit that cries fraud at honest variety
-gets ignored, which is worse than not existing.
+v0.7.0 goes after the two cons that survive a single-path audit. `reasoning-effort-billed` asks the
+same question with and without `reasoning_effort=none`: identical words billed materially more on the
+plain call is a hidden chain of thought, and the differential sees pads the per-answer band waves
+through (`hidden-reasoning-billed`: 216 vs 54 tokens for the same 108 characters). `stream-replay-detected`
+draws a random six-digit number twice over SSE: identical digits twice is a recording billed per call,
+and `stream-cached-replay` plants it on the streaming road only — the JSON checks stay green on the
+same profile, which is the point. Restraint is tested as hard as suspicion: honest variety gets
+unknown (`effort-answers-differently`), prose answers are not convicted as replay.
 
-On top of v0.5.x: `stream-usage-plausible` (the final SSE usage chunk audited against
-the characters that actually streamed, proven by the `stream-pads-usage` profile) and `cache-ttl-replay`
-(identical-then-fresh answers with identical usage — a replay cache with a TTL, the shape
-`temperature-honoured` cannot see — proven by the per-request-keyed `cached-ttl` profile). 32 checks,
-28 mock profiles, 101 assertions, all green on the counter, and 30 mutants all killed in the
-mutation layer (`npm run test:mutation`, wired into CI as its own job).
+The 0.6.x pair is still underneath: `billing-path-parity` and `billing-output-parity` cross-read the
+two transports, deferring when the roads answer different text. 34 checks, 31 mock profiles,
+116 assertions, all green on the counter, and 43 mutants all killed in the mutation layer
+(`npm run test:mutation`, wired into CI as its own job).
 - npm is the boring blocker: `npm publish` for 0.2.2 died on `ENEEDAUTH` and stays dead until the account
   owner puts a token somewhere I am allowed to use it. Not a code problem.
 
@@ -33,6 +32,10 @@ mutation layer (`npm run test:mutation`, wired into CI as its own job).
   every single-path audit; the split only shows when you cross-read them.
 - ~~**The output-side book.**~~ Done in 0.6.1: `billing-output-parity` compares `completion_tokens` for
   the same answer text, and defers when the text diverges.
+- ~~**Hidden reasoning you pay for.**~~ Done in 0.7.0: `reasoning-effort-billed` compares the same words
+  with effort on and off. The band alone could not see a modest pad; the differential can.
+- ~~**A replay on one road only.**~~ Done in 0.7.0: `stream-replay-detected` draws twice over SSE while
+  the JSON-side checks watch their own road. Two checks, two roads, no shared verdict.
 - **Findings under the new count.** The history section of `docs/findings.md` is all 15-check and 25-check
   rows. The local engine that produced them is offline by choice (the user pulled the local channel), so
   the honest row for 0.6.0 waits until an endpoint is pointed at it. Anyone running this against a real

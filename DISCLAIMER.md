@@ -12,7 +12,7 @@ servers and against local inference hosts.
 
 - It does not tell you whether a model is good, safe, or suitable. A server can pass every check here and still
   produce garbage.
-- It does not prove compatibility for your workload. 32 checks cover the shapes that break most often, not
+- It does not prove compatibility for your workload. 34 checks cover the shapes that break most often, not
   the whole surface of a rapidly moving, ambiguously specified API.
 - It does not certify anyone else's software. A `fail` here means "this endpoint answered differently than the
   documented shape on this date, from this network". Servers change; re-run before repeating a finding.
@@ -41,8 +41,9 @@ breaks and gets fixed constantly, which is exactly why the tool exists.
 
 `response-echoes-model`, `model-names-diverge`, `system-role-honoured`, `needle-recall-exact`,
 `usage-plausible`, `completion-plausible`, `stream-usage-plausible`, `temperature-honoured`,
-`cache-ttl-replay` and `billing-path-parity` look at the transport and the arithmetic,
-not at the weights. A pass means none of the ten cheap forms of cheating were observable in this run; it
+`cache-ttl-replay`, `billing-path-parity`, `billing-output-parity`, `reasoning-effort-billed` and
+`stream-replay-detected` look at the transport and the arithmetic,
+not at the weights. A pass means none of the thirteen cheap forms of cheating were observable in this run; it
 does not certify that the endpoint serves the model it claims. A fail on `model-names-diverge` means two ids answered with byte-identical content *and* identical
 usage - strong evidence of one backend behind two names, still not proof of which backend.
 
@@ -52,9 +53,13 @@ question to ask the provider, not a verdict of fraud. `usage-plausible` uses a d
 (0.15-2 tokens per character) chosen so that only absurd padding trips it; a legitimate tokenizer can sit near
 either edge for unusual scripts, and the evidence line shows the ratio so you can judge it yourself.
 `completion-plausible` keeps the same spirit on the output side (a ceiling of two tokens per visible character,
-never below 16) — a server that bills hidden reasoning will trip it, and that is the point, but an exotic
-tokenizer could too, so the evidence line carries both counts. `temperature-honoured` fails only on six
-identical answers at temperature 1.8; a relay that drops the knob but samples honestly still passes.
+never below 16) — but its band scales with the answer, so a modest hidden pad hides inside it;
+`reasoning-effort-billed` asks the same question twice with `reasoning_effort=none` and compares, which is a
+differential the band cannot fake. An exotic tokenizer could still move both counts, so the evidence line
+carries them. `temperature-honoured` fails only on six identical answers at temperature 1.8; a relay that
+drops the knob but samples honestly still passes. `stream-replay-detected` is the streaming twin with two
+draws: identical prose is not convicted — the probe demands a six-digit number, and anything else reports
+unknown rather than guessing.
 
 We do not ask the model which model it is and do not report the answer. Small models name big ones when
 asked, and the question is answerable by a prompt injected upstream.
