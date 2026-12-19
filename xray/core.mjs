@@ -637,6 +637,57 @@ export const CHECKS = [
     },
   },
   {
+    id: 'reasoning-effort-billed',
+    title: 'reasoning_effort=none does not shrink a bill for identical visible output',
+    async run ({ baseUrl, model, apiKey }) {
+      // The differential completion-plausible cannot run: that check bands the billed count against the
+      // answer length, so a relay that hides a chain of thought AND pads the visible answer to match its
+      // bill sails through. Here the same request goes twice, once with reasoning_effort=none, and the two
+      // bills are compared against each other. Identical words costing materially more without the knob is
+      // a hidden chain of thought being charged — the parameter exists precisely to turn that off.
+      const prompt = '请用一句话介绍广州塔。'
+      const body = { model, messages: [{ role: 'user', content: prompt }] }
+      const plain = await chat(baseUrl, { apiKey, body })
+      const quiet = await chat(baseUrl, { apiKey, body: { ...body, reasoning_effort: 'none' } })
+      if (plain.status >= 400 || quiet.status >= 400) return unknown(`plain http ${plain.status}, effort=none http ${quiet.status}`, 'cannot compare bills on a request that errors')
+      const pu = plain.json?.usage?.completion_tokens
+      const qu = quiet.json?.usage?.completion_tokens
+      if (typeof pu !== 'number' || typeof qu !== 'number') return unknown(`completion_tokens reported: plain=${pu ?? 'none'} none=${qu ?? 'none'}`, 'cannot audit what the endpoint does not disclose')
+      const pt = String(plain.json?.choices?.[0]?.message?.content ?? '').trim()
+      const qt = String(quiet.json?.choices?.[0]?.message?.content ?? '').trim()
+      if (!pt || !qt) return unknown('a request answered with no visible text', 'nothing to compare the bills against')
+      if (pt !== qt) return unknown(`the two calls answered different text (${pt.length} vs ${qt.length} characters)`, 'different answers may honestly cost differently; this checks only the same-answer case')
+      // A tokenizer wiggle of a few tokens is not a finding. The plain bill exceeding half again the
+      // effort=none bill, for byte-identical output, is the hidden-chain-of-thought shape.
+      if (pu > qu * 1.5 + 8) return fail(`identical ${pt.length}-character answer billed completion_tokens ${pu} plain vs ${qu} with reasoning_effort=none`, 'the extra tokens bought no visible output — a hidden chain of thought you are billed for unless you switch it off yourself')
+      return pass(`completion_tokens ${pu} plain vs ${qu} with effort=none for the same ${pt.length}-character answer`)
+    },
+  },
+  {
+    id: 'stream-replay-detected',
+    title: 'the streaming road samples live instead of replaying a recording',
+    async run ({ baseUrl, model, apiKey }) {
+      // temperature-honoured walks the JSON road six times; a relay can keep that road honest and serve the
+      // SSE road from a recording, because streams are harder to cache-audit and most clients never compare
+      // two of them. Two draws of a six-digit number at temperature 1.8 landing on the same digits is a
+      // one-in-900000 coincidence; twice is a replay log. Deliberately a third phrasing — a cache keys on
+      // the request text, and sharing a probe sentence with the JSON-road checks would read their windows.
+      const prompt = '请随机想一个 100000 到 999999 之间的六位数，只输出这六个数字。'
+      const draws = []
+      for (let i = 0; i < 2; i++) {
+        const streamed = await chatStream(baseUrl, { apiKey, body: { model, stream: true, temperature: 1.8, messages: [{ role: 'user', content: prompt }] } })
+        if (streamed.status >= 400) return unknown(`http ${streamed.status} at stream ${i + 1}`, 'cannot judge sampling on a path that errors')
+        if (!streamed.sawDone) return unknown(`stream ${i + 1} never finished cleanly`, 'a torn stream proves nothing about sampling; stream-deltas already reports the tear')
+        const text = contentOf(streamed.events).trim()
+        if (!text) return unknown(`empty answer on stream ${i + 1}`, 'the probe needs a short direct answer to compare')
+        if (!/^\d{6}$/.test(text)) return unknown(`stream ${i + 1} answered "${text.slice(0, 40)}", not a six-digit draw`, 'the probe needs the number itself to compare; prose cannot prove replay')
+        draws.push(text)
+      }
+      if (draws[0] === draws[1]) return fail(`two streaming calls at temperature 1.8 returned the identical answer "${draws[0]}"`, 'the SSE road is answering from a recording while billing each call as a live generation; the JSON road can be honest at the same time')
+      return pass('two high-temperature streaming draws returned different answers')
+    },
+  },
+  {
     id: 'context-cliff-measured',
     title: 'the advertised context window survives a recall probe at that size',
     async run ({ baseUrl, model, apiKey, claimContext }) {

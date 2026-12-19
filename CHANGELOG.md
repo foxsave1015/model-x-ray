@@ -2,6 +2,31 @@
 
 All notable changes.
 
+## [0.7.0] - 2026-12-19
+
+### Added
+- `reasoning-effort-billed`: asks one fixed question twice, once plain and once with
+  `reasoning_effort=none`. Same visible words, materially more `completion_tokens` on the plain call —
+  that difference is a hidden chain of thought you are billed for unless you switch it off yourself.
+  The per-answer band in `completion-plausible` scales with the answer, so a modest pad hides inside
+  it; a differential cannot hide. `hidden-reasoning-billed` proves the catch (216 vs 54 for the same
+  108 characters), and `effort-answers-differently` proves the restraint: an honest endpoint that
+  answers shorter with reasoning off gets unknown, not an accusation.
+- `stream-replay-detected`: two streaming draws of a random six-digit number at temperature 1.8.
+  Identical digits twice is a recording billed as a live generation. The JSON road can be completely
+  honest at the same time — `stream-cached-replay` plants the con on SSE only, and the JSON-side
+  checks stay green on it. The probe demands a number and reports unknown on prose, because two
+  identical "你好,世界" greetings are not evidence of anything.
+- Thirteen new mutants (30→43): verdict branches deleted, thresholds loosened past the planted pad,
+  guards removed, the second draw dropped, and four mock-side flips that un-plant each new con or
+  break the honest-variety control. All killed.
+
+### Notes
+- Counts moved 32→34 checks, 28→31 profiles, 101→116 assertions, 30→43 mutants — recounted by the
+  counter, not remembered. Two stale spots from 0.6.1 fixed while in there: DISCLAIMER's probe list
+  had never gained `billing-output-parity`, and the package description still said eleven reseller
+  probes. The CI comment claimed an 18-cell matrix; it is six cells.
+
 ## [0.6.1] - 2026-12-19
 
 ### Added

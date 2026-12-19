@@ -56,9 +56,9 @@ jobs:
 
   mutation:
     # A green suite only proves the assertions pass today. This job breaks the checker and the mock catalogue
-    # one edit at a time (30 real semantic flips) and fails if any edit goes unnoticed - a surviving mutant
+    # one edit at a time (43 real semantic flips) and fails if any edit goes unnoticed - a surviving mutant
     # is a check that cannot actually detect what it claims to. Runs on one OS/Node pair only; flipping the
-    # same 30 mutants across an 18-cell matrix would buy nothing but minutes.
+    # same 43 mutants across the six-cell test matrix would buy nothing but minutes.
     needs: test
     runs-on: ubuntu-latest
     steps:
