@@ -5,12 +5,19 @@ should be able to *show* it, not argue about it.
 
 ## Now
 
-v0.6.0 adds `billing-path-parity` (one prompt, two transports, two `prompt_tokens` = two books) on top of
-v0.5.x: `stream-usage-plausible` (the final SSE usage chunk audited against
+v0.6.1 adds `billing-output-parity` — the other half of the two-books trick. `billing-path-parity` (0.6.0)
+reconciles what goes in: one prompt, two transports, two `prompt_tokens` = two books. The new check
+reconciles what comes out: the same visible answer billed different `completion_tokens` down each road,
+proven by the `paths-split-completion` profile. The subtler half is restraint: when the two roads answer
+*different text* (the `stream-answers-differently` profile), the check reports unknown instead of failing —
+a sampler changing its mind is not an accounting crime, and an audit that cries fraud at honest variety
+gets ignored, which is worse than not existing.
+
+On top of v0.5.x: `stream-usage-plausible` (the final SSE usage chunk audited against
 the characters that actually streamed, proven by the `stream-pads-usage` profile) and `cache-ttl-replay`
 (identical-then-fresh answers with identical usage — a replay cache with a TTL, the shape
-`temperature-honoured` cannot see — proven by the per-request-keyed `cached-ttl` profile). 31 checks,
-26 mock profiles, 93 assertions, all green on the counter, and 26 mutants all killed in the
+`temperature-honoured` cannot see — proven by the per-request-keyed `cached-ttl` profile). 32 checks,
+28 mock profiles, 101 assertions, all green on the counter, and 30 mutants all killed in the
 mutation layer (`npm run test:mutation`, wired into CI as its own job).
 - npm is the boring blocker: `npm publish` for 0.2.2 died on `ENEEDAUTH` and stays dead until the account
   owner puts a token somewhere I am allowed to use it. Not a code problem.
@@ -24,6 +31,8 @@ mutation layer (`npm run test:mutation`, wired into CI as its own job).
 - ~~**Two books per transport.**~~ Done in 0.6.0: `billing-path-parity` sends one prompt down both roads
   and compares the two `prompt_tokens`. It exists because a padded-but-internally-consistent bill passes
   every single-path audit; the split only shows when you cross-read them.
+- ~~**The output-side book.**~~ Done in 0.6.1: `billing-output-parity` compares `completion_tokens` for
+  the same answer text, and defers when the text diverges.
 - **Findings under the new count.** The history section of `docs/findings.md` is all 15-check and 25-check
   rows. The local engine that produced them is offline by choice (the user pulled the local channel), so
   the honest row for 0.6.0 waits until an endpoint is pointed at it. Anyone running this against a real

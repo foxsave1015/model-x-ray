@@ -72,6 +72,7 @@ const EXPECT = [
   ['stream-pads-usage', 'stream-usage-plausible', /300/],
   ['cached-ttl', 'cache-ttl-replay', /identical usage .* then fresh/],
   ['paths-split-billing', 'billing-path-parity', /JSON path .* streaming path/],
+  ['paths-split-completion', 'billing-output-parity', /JSON path .* streaming path/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
   const { byId } = await probe(profile)
@@ -121,6 +122,27 @@ console.log('\n3) unrelated checks must not collide (specificity, not blanket re
   const parity = byId.get('billing-path-parity')
   check('abort-mid-stream: billing-path-parity defers to unknown', parity.status === 'unknown', `${parity.status} ${parity.evidence}`)
 }
+{
+  // the output-side twin of the same two guards: no usage disclosed, and a torn stream
+  const { byId } = await probe('no-usage')
+  const out = byId.get('billing-output-parity')
+  check('no-usage: billing-output-parity reports unknown, not a verdict', out.status === 'unknown', `${out.status} ${out.evidence}`)
+}
+{
+  const { byId } = await probe('abort-mid-stream')
+  const out = byId.get('billing-output-parity')
+  check('abort-mid-stream: billing-output-parity defers to unknown', out.status === 'unknown', `${out.status} ${out.evidence}`)
+}
+{
+  // the hardest edge: the two roads answering *differently* is sampling, not accounting. Failing here would
+  // accuse an honest server of cheating, and that is the mistake that kills adoption of a billing audit.
+  const { out: rows, byId } = await probe('stream-answers-differently')
+  const parity = byId.get('billing-output-parity')
+  check('stream-answers-differently: billing-output-parity reads different text as variety, not a split', parity.status === 'unknown', `${parity.status} ${parity.evidence}`)
+  check('stream-answers-differently: different text still carries different counts without a false fail', /different text/.test(parity.evidence) && /vs/.test(parity.evidence), parity.evidence)
+  const failed = rows.filter(r => r.status === 'fail').map(r => r.id)
+  check('stream-answers-differently fails no checks', failed.length === 0, `failed: ${failed.join(',')}`)
+}
 for (const [profile, expected] of [
   ['rejects-unknown-fields', 'unknown-field-tolerance'],
   ['rejects-image-parts', 'image-part-accepted'],
@@ -138,6 +160,7 @@ for (const [profile, expected] of [
   ['stream-pads-usage', 'stream-usage-plausible'],
   ['cached-ttl', 'cache-ttl-replay'],
   ['paths-split-billing', 'billing-path-parity'],
+  ['paths-split-completion', 'billing-output-parity'],
 ]) {
   const { out } = await probe(profile)
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)

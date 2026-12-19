@@ -17,6 +17,8 @@
 //   pads-completion-tokens  output tokens padded past the visible answer (invisible chain-of-thought billing reports)
 //   cached-replay    identical answers under any sampling knob          (relay replay-log caching claims)
 //   paths-split-billing  same prompt billed differently per transport   (relay two-books accounting reports)
+//   paths-split-completion  identical answer billed different completion_tokens per transport (same family)
+//   stream-answers-differently  the two transports return different text for one prompt (parity must defer)
 //   strict-good      a fully conforming server, the control that must pass
 import http from 'node:http'
 
@@ -128,6 +130,14 @@ const PROFILES = {
   'paths-split-billing': {
     about: 'the same prompt is billed differently on the JSON path and the streaming path: two books, one tokenizer',
     bug: 'split-billing',
+  },
+  'paths-split-completion': {
+    about: 'both transports return the identical answer, but the closing usage chunk bills one token more than the JSON body',
+    bug: 'split-completion',
+  },
+  'stream-answers-differently': {
+    about: 'the streaming road answers the parity probe with different text than the JSON road: honest sampling, not accounting',
+    bug: 'stream-differs',
   },
 }
 
@@ -295,17 +305,25 @@ export function createServer(profile = 'strict-good') {
     // prompt_tokens on this road are computed exactly like the JSON road, so the only way the two can
     // disagree is a planted defect — the control must reconcile, and the split-billing profile must not
     const streamPromptChars = (body.messages ?? []).reduce((sum, m) => sum + String(m?.content ?? '').length, 0)
+    const streamUser = (body.messages ?? []).filter(m => m?.role === 'user').map(m => String(m.content ?? '')).join('\n')
     const honestPrompt = Math.max(1, Math.round(streamPromptChars / 3))
     // inflates-usage pads on both roads, like the real con does: the split-billing profile is the one
     // where the two paths disagree, and the two defects must not blur into each other
     const streamPrompt = spec.bug === 'inflates-usage' ? streamPromptChars * 4 : honestPrompt
-    // the streaming billing con: the visible deltas stay six characters, the closing chunk reports 300
-    // completion tokens — padded but internally consistent, so usage-counts waves it through and only the
-    // audit against what actually arrived can see it
+    // the default streamed body, and its honest completion count, computed from the same formula the JSON
+    // road uses. Two transports that deliver the same string cannot report different output-token counts,
+    // so anything else the two roads say is either a planted defect or a genuinely different answer
+    const answerPieces = spec.bug === 'stream-differs' && /上海外滩/.test(streamUser) ? ['上海外滩', '在黄浦江边。'] : ['你好', ',世界']
+    const honestCompletion = Math.max(1, Math.round(answerPieces.join('').length / 2))
+    // the streaming billing con: the visible deltas stay short, the closing chunk bills 300 completion
+    // tokens — padded but internally consistent, so usage-counts waves it through and only the audit against
+    // what actually arrived can see it. Scoped to its own probe prompt so the parity checks, which ask a
+    // different question, keep seeing an honest stream
     const usage = spec.bug === 'missing-usage' ? undefined
-      : spec.bug === 'stream-pads-completion' ? { prompt_tokens: streamPrompt, completion_tokens: 300, total_tokens: streamPrompt + 300 }
-        : spec.bug === 'split-billing' ? { prompt_tokens: honestPrompt * 8, completion_tokens: 6, total_tokens: honestPrompt * 8 + 6 }
-          : { prompt_tokens: streamPrompt, completion_tokens: 6, total_tokens: streamPrompt + 6 }
+      : spec.bug === 'stream-pads-completion' && /请只回答两个字/.test(streamUser) ? { prompt_tokens: streamPrompt, completion_tokens: 300, total_tokens: streamPrompt + 300 }
+        : spec.bug === 'split-billing' ? { prompt_tokens: honestPrompt * 8, completion_tokens: honestCompletion, total_tokens: honestPrompt * 8 + honestCompletion }
+          : spec.bug === 'split-completion' ? { prompt_tokens: streamPrompt, completion_tokens: honestCompletion + 1, total_tokens: streamPrompt + honestCompletion + 1 }
+            : { prompt_tokens: streamPrompt, completion_tokens: honestCompletion, total_tokens: streamPrompt + honestCompletion }
     if (proseInsteadOfCall) {
       sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '我可以直接回答你。' }, finish_reason: 'stop' }] })
       if (usage) sse(res, { usage })
@@ -319,8 +337,8 @@ export function createServer(profile = 'strict-good') {
       sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '让我想一想,首先需要分析这个问题……' }, finish_reason: null }] })
       sse(res, { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }] })
     } else {
-      sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '你好' }, finish_reason: null }] })
-      sse(res, { choices: [{ index: 0, delta: { content: ',世界' }, finish_reason: 'stop' }], usage })
+      sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: answerPieces[0] }, finish_reason: null }] })
+      sse(res, { choices: [{ index: 0, delta: { content: answerPieces[1] }, finish_reason: 'stop' }], usage })
     }
     // the missing-sentinel profile stops the stream with no terminator, on purpose
     if (spec.bug === 'missing-done-sentinel') { res.end() } else { res.end('data: [DONE]\n\n') }

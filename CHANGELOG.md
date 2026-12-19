@@ -2,6 +2,26 @@
 
 All notable changes.
 
+## [0.6.1] - 2026-12-19
+
+### Added
+- `billing-output-parity`: the output-side half of the two-books trick. Same prompt down both roads, and
+  when the visible answer text matches, the two `completion_tokens` must too — one generation cannot have
+  two output bills. The check where it earns its keep is the one it *doesn't* fire: when the two roads
+  answered differently (`stream-answers-differently`, plain sampler variety), it reports `unknown` rather
+  than failing. An audit that cries fraud at honest answers gets ignored, and an ignored audit helps
+  nobody. Proven by `paths-split-completion`, which keeps the answer identical and pads only the
+  streaming completion count by one.
+- The mock's streaming road now derives its answer text and completion count from one place, so the
+  default stream reconciles against the JSON road without either side hardcoding the other's number.
+  `stream-pads-usage` was scoped to its own probe prompt, which it always should have been — otherwise
+  the pad it plants leaks into the parity checks and one profile reddens two checks.
+
+### Notes
+- Counts moved 31→32 checks, 26→28 profiles, 93→101 assertions, 26→30 mutants. One of the new mutants
+  deletes the sampling guard and is killed by the suite noticing the honest-variety profile suddenly
+  fails: the check's restraint is tested, not just its suspicion.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added
