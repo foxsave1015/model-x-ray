@@ -45,12 +45,28 @@ jobs:
         shell: bash
         run: node scripts/count-checks.mjs
       - name: Check that the repository description matches the measurements
-        shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
         run: node scripts/count-checks.mjs --remote
         # The About text lives on the server, so every other check in this repository is blind to it: a
         # description outlived the number it described. Unauthenticated GET on a public repo, no secret.
         # Best-effort by nature - a control run once read a stale description through the cache - so the
         # script sends no-cache and retries once before believing what it sees.
+
+  mutation:
+    # A green suite only proves the assertions pass today. This job breaks the checker and the mock catalogue
+    # one edit at a time (21 real semantic flips) and fails if any edit goes unnoticed - a surviving mutant
+    # is a check that cannot actually detect what it claims to. Runs on one OS/Node pair only; flipping the
+    # same 21 mutants across an 18-cell matrix would buy nothing but minutes.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Mutate core logic and mock profiles, demand the suite notices
+        run: node scripts/mutation-test.mjs
+
 
