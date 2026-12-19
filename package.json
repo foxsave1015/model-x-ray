@@ -1,7 +1,7 @@
 {
   "name": "model-x-ray",
-  "version": "0.4.0",
-  "description": "Detect when an OpenAI-compatible endpoint is not giving you what you paid for: eight reseller probes (renamed models, one backend behind many names, stripped system prompts, padded usage on both sides of the bill, cached replay, fake context windows) plus nineteen agent-shape checks. Offline-verifiable, stdlib only.",
+  "version": "0.5.0",
+  "description": "Detect when an OpenAI-compatible endpoint is not giving you what you paid for: ten reseller probes (renamed models, one backend behind many names, stripped system prompts, padded usage on both sides of the bill including the streaming usage chunk, replay caches with and without a TTL, fake context windows) plus twenty agent-shape checks. Offline-verifiable, stdlib only.",
   "type": "module",
   "main": "xray/core.mjs",
   "bin": {

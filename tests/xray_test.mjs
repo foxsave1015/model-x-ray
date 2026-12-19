@@ -69,6 +69,8 @@ const EXPECT = [
   ['pads-completion-tokens', 'completion-plausible', /completion_tokens 300/],
   ['reports-stop-when-cut', 'truncation-signal', /finish_reason=stop with max_tokens=1/],
   ['cached-replay', 'temperature-honoured', /six identical/],
+  ['stream-pads-usage', 'stream-usage-plausible', /300/],
+  ['cached-ttl', 'cache-ttl-replay', /identical usage .* then fresh/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
   const { byId } = await probe(profile)
@@ -102,6 +104,8 @@ for (const [profile, expected] of [
   ['inflates-usage', 'usage-plausible'],
   ['pads-completion-tokens', 'completion-plausible'],
   ['cached-replay', 'temperature-honoured'],
+  ['stream-pads-usage', 'stream-usage-plausible'],
+  ['cached-ttl', 'cache-ttl-replay'],
 ]) {
   const { out } = await probe(profile)
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)

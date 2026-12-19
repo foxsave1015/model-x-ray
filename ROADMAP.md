@@ -5,21 +5,21 @@ should be able to *show* it, not argue about it.
 
 ## Now
 
-- Branch `docs/reseller-first` carries the reseller-first README rewrite plus the two billing probes that
-  landed on it (`completion-plausible`, `temperature-honoured`). 27 checks, 22 mock profiles, 75 assertions,
-  all green on the counter. Awaiting network to push and open as a PR; nothing here merges to main outside a
-  PR because main is protected.
+v0.4.0 is merged and released (truncation-signal, PR #8). The stream-parity branch adds the two checks the
+old Next list carried: `stream-usage-plausible` (the final SSE usage chunk audited against the characters
+that actually streamed, proven by the `stream-pads-usage` profile) and `cache-ttl-replay` (identical-then-
+fresh answers with identical usage — a replay cache with a TTL, the shape `temperature-honoured` cannot see —
+proven by the per-request-keyed `cached-ttl` profile). 30 checks, 25 mock profiles, 84 assertions, all green
+on the counter.
 - npm is the boring blocker: `npm publish` for 0.2.2 died on `ENEEDAUTH` and stays dead until the account
   owner puts a token somewhere I am allowed to use it. Not a code problem.
 
 ## Next
 
-- **Stream-side usage parity.** `completion-plausible` only reads the non-streaming shape. Plenty of relays
-  stream `usage` in a final SSE chunk that disagrees with the tokens that actually arrived — same con,
-  different road. The mock needs a streaming profile for it before the check gets written.
-- **A cache with a TTL.** `cached-replay` mocks the crude version (identical forever). The realistic
-  version answers fresh, then replays for N seconds. One probe can catch that too: same prompt twice in
-  a row at high temperature, identical answer *and* identical usage is a different story than six in a row.
+- ~~**Stream-side usage parity.**~~ Done in this branch: relays that stream a padded final usage chunk now
+  get their own check and their own planted profile.
+- ~~**A cache with a TTL.**~~ Done: `cache-ttl-replay` catches the answers-fresh-after-a-window shape that
+  six-in-a-row checks walk past.
 - **Findings under the new count.** The history section of `docs/findings.md` is all 15-check and 25-check
   rows. The local engine went offline before a 27-check run. First thing after it comes back: one real run,
   one honest row.

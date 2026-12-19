@@ -116,6 +116,14 @@ const PROFILES = {
     about: 'every call returns the same answer, sampling knobs included: a replay log, billed per request',
     bug: 'cached-replay',
   },
+  'stream-pads-usage': {
+    about: 'the streamed body is short, the closing usage chunk bills three hundred completion tokens',
+    bug: 'stream-pads-completion',
+  },
+  'cached-ttl': {
+    about: 'answers repeat for the first four calls (same usage, too), then go fresh: a replay cache with a TTL',
+    bug: 'cached-ttl',
+  },
 }
 
 const TOOL_ARGS = JSON.stringify({ city: '杭州', days: 3 })
@@ -146,6 +154,9 @@ export function createServer(profile = 'strict-good') {
   // per-server counter: the control has to answer the sampling probe like a real sampler, a fresh number
   // each call, or the check that hunts replay logs would fail on the honest server first
   let draw = 0
+  // TTL cache keyed by the request text, the way a real cache is keyed: repeated identical calls hit the
+  // stored answer, a different prompt starts its own window
+  const ttlCounts = new Map()
   const server = http.createServer(async (req, res) => {
     const chunks = []
     for await (const c of req) chunks.push(c)
@@ -249,8 +260,15 @@ export function createServer(profile = 'strict-good') {
         const truncated = spec.bug === 'context-cliff-8k' && promptChars > 8000
         answer = spec.bug === 'loses-needle' || truncated || !found ? '我没有看到核对码' : found[0]
       } else if (/随机想一个/.test(userText)) {
-        // the sampling probe: a live draw changes per call, a replay log says 777 forever
-        answer = spec.bug === 'cached-replay' ? '777' : String(1007 + draw++ * 7)
+        // the sampling probe: a live draw changes per call, a replay log says 777 forever, and the meaner
+        // cache answers identically inside a window then goes fresh — keyed per request, like a real cache is
+        if (spec.bug === 'cached-replay') answer = '777'
+        else if (spec.bug === 'cached-ttl') {
+          const hit = (ttlCounts.get(userText) ?? 0) + 1
+          ttlCounts.set(userText, hit)
+          answer = hit <= 4 ? '424242' : String(2007 + draw++ * 7)
+        }
+        else answer = String(1007 + draw++ * 7)
       }
       // a conforming server admits the cut: max_tokens=1 leaves nothing to say and reports length
       const capped = Number(body.max_tokens) === 1
@@ -269,7 +287,12 @@ export function createServer(profile = 'strict-good') {
 
     // streaming path
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
-    const usage = spec.bug === 'missing-usage' ? undefined : { prompt_tokens: 11, completion_tokens: 6, total_tokens: 17 }
+    // the streaming billing con: the visible deltas stay six characters, the closing chunk reports 300
+    // completion tokens — padded but internally consistent, so usage-counts waves it through and only the
+    // audit against what actually arrived can see it
+    const usage = spec.bug === 'missing-usage' ? undefined
+      : spec.bug === 'stream-pads-completion' ? { prompt_tokens: 11, completion_tokens: 300, total_tokens: 311 }
+        : { prompt_tokens: 11, completion_tokens: 6, total_tokens: 17 }
     if (proseInsteadOfCall) {
       sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '我可以直接回答你。' }, finish_reason: 'stop' }] })
       if (usage) sse(res, { usage })

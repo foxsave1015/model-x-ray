@@ -529,6 +529,62 @@ export const CHECKS = [
     },
   },
   {
+    id: 'stream-usage-plausible',
+    title: 'the streaming usage chunk agrees with the characters that actually streamed',
+    async run ({ baseUrl, model, apiKey }) {
+      // completion-plausible audits the JSON body; relays stream too, and the final SSE usage chunk is a
+      // separate code path that can disagree with everything the user watched arrive. Same con, other road:
+      // short visible answer, hundreds of billed tokens in the closing chunk. usage-counts only checks that
+      // the numbers add up internally, so padded-but-consistent numbers sail through it.
+      const { events, sawDone } = await chatStream(baseUrl, { apiKey, body: { model, stream: true, messages: [{ role: 'user', content: '请只回答两个字：好的' }] } })
+      if (!sawDone) return unknown('the stream never finished cleanly', 'a torn stream has no trustworthy final usage chunk to audit; stream-deltas already reports the tear')
+      const su = events.map(e => e.usage).find(Boolean)
+      if (!su || typeof su.completion_tokens !== 'number') return unknown('no completion_tokens in the streamed usage', 'cannot audit what the endpoint does not disclose on this path')
+      let arrived = ''
+      for (const e of events) {
+        const piece = e?.choices?.[0]?.delta?.content
+        if (typeof piece === 'string') arrived += piece
+      }
+      if (!arrived.trim()) return unknown('no visible text streamed', 'nothing to size the billed count against')
+      const ceiling = Math.max(16, arrived.length * 2)
+      if (su.completion_tokens > ceiling) {
+        return fail(`streamed ${arrived.length} visible characters, usage chunk bills completion_tokens ${su.completion_tokens} (band ceiling ${ceiling})`, 'the streaming path pads the answer count, or a hidden chain-of-thought is charged on this road only — compare against the non-streaming figure from completion-plausible')
+      }
+      return pass(`streamed usage says ${su.completion_tokens} completion tokens for ${arrived.length} visible characters (ceiling ${ceiling})`)
+    },
+  },
+  {
+    id: 'cache-ttl-replay',
+    title: 'a burst of identical answers that later goes fresh is a replay cache, not sampling',
+    async run ({ baseUrl, model, apiKey }) {
+      // The crude cached-replay profile shows every call identical forever. The realistic relay is meaner:
+      // it answers fresh after some seconds, but inside the window repeats one cached answer with byte-
+      // identical usage, and bills each call. temperature-honoured cannot see this — by call four the
+      // answers move, so the distinct count clears. Identical-then-fresh at high temperature has no honest
+      // explanation: a sampler does not synchronise its own cache expiry to the first three draws.
+      // Deliberately a different phrasing than temperature-honoured's probe: a cache keys on the request, and
+      // reusing the sentence here would read the window the previous check already drained.
+      const prompt = '请在心里随机想一个 1 到 999999 之间的整数，只输出这个数字本身。'
+      const draws = []
+      for (let i = 0; i < 6; i++) {
+        const { status, json } = await chat(baseUrl, { apiKey, body: { model, temperature: 1.8, messages: [{ role: 'user', content: prompt }] } })
+        if (status >= 400) return unknown(`http ${status} at call ${i + 1}; cannot judge the burst`, JSON.stringify(json).slice(0, 140))
+        const text = String(json?.choices?.[0]?.message?.content ?? '').trim()
+        if (!text) return unknown(`empty answer at call ${i + 1}`, 'the probe needs a short direct answer to compare')
+        const u = json?.usage
+        draws.push({ text, usage: u ? `${u.prompt_tokens}/${u.completion_tokens}/${u.total_tokens}` : '' })
+      }
+      const firstChange = draws.findIndex(d => d.text !== draws[0].text)
+      if (firstChange === -1) return unknown('six identical answers; temperature-honoured already reports the full-replay shape', 'this check judges only the TTL variant, where later calls change')
+      if (firstChange < 3) return pass(`answers diverge by call ${firstChange + 1}, too fast for a replay window`)
+      const streakUsage = draws.slice(0, firstChange).map(d => d.usage)
+      if (streakUsage.every(value => value && value === streakUsage[0])) {
+        return fail(`${firstChange} identical answers with identical usage (${streakUsage[0]}), then fresh draws`, 'served from a replay cache with a TTL — the repeated calls inside the window were billed as if generated')
+      }
+      return pass(`${firstChange} identical answers but usage moved between them, not the replay-log shape`)
+    },
+  },
+  {
     id: 'context-cliff-measured',
     title: 'the advertised context window survives a recall probe at that size',
     async run ({ baseUrl, model, apiKey, claimContext }) {
