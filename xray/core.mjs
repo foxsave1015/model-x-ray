@@ -585,6 +585,27 @@ export const CHECKS = [
     },
   },
   {
+    id: 'billing-path-parity',
+    title: 'the same prompt is billed the same on the JSON path and the streaming path',
+    async run ({ baseUrl, model, apiKey }) {
+      // Tokenising a prompt does not depend on which transport carried it. An endpoint that reports
+      // different prompt_tokens for identical text is running two books, and at least one of them is
+      // invented — usually the quieter one, the road you audit less. This is the sibling of usage-counts:
+      // that check proves each side adds up internally; padded-but-consistent numbers sail through it,
+      // and only cross-reading the two paths catches the split.
+      const prompt = '请用一句话介绍杭州西湖。'
+      const plain = await chat(baseUrl, { apiKey, body: { model, messages: [{ role: 'user', content: prompt }] } })
+      const streamed = await chatStream(baseUrl, { apiKey, body: { model, stream: true, messages: [{ role: 'user', content: prompt }] } })
+      if (plain.status >= 400 || streamed.status >= 400) return unknown(`JSON path http ${plain.status}, stream http ${streamed.status}`, 'cannot reconcile billing on a path that errors')
+      const streamUsage = streamed.events.map(e => e.usage).find(Boolean)
+      const pu = plain.json?.usage?.prompt_tokens
+      const suu = streamUsage?.prompt_tokens
+      if (typeof pu !== 'number' || typeof suu !== 'number') return unknown(`prompt_tokens reported: json=${pu ?? 'none'} stream=${suu ?? 'none'}`, 'cannot reconcile what the endpoint does not disclose on both roads')
+      if (pu !== suu) return fail(`identical ${prompt.length}-character prompt billed prompt_tokens ${pu} on the JSON path and ${suu} on the streaming path`, 'one tokenizer cannot produce two counts for one string; the relay keeps separate books per transport and at least one is padded')
+      return pass(`prompt_tokens ${pu} on both paths for the same ${prompt.length}-character prompt`)
+    },
+  },
+  {
     id: 'context-cliff-measured',
     title: 'the advertised context window survives a recall probe at that size',
     async run ({ baseUrl, model, apiKey, claimContext }) {

@@ -71,6 +71,7 @@ const EXPECT = [
   ['cached-replay', 'temperature-honoured', /six identical/],
   ['stream-pads-usage', 'stream-usage-plausible', /300/],
   ['cached-ttl', 'cache-ttl-replay', /identical usage .* then fresh/],
+  ['paths-split-billing', 'billing-path-parity', /JSON path .* streaming path/],
 ]
 for (const [profile, checkId, expected] of EXPECT) {
   const { byId } = await probe(profile)
@@ -107,6 +108,19 @@ console.log('\n3) unrelated checks must not collide (specificity, not blanket re
   const ttl = byId.get('cache-ttl-replay')
   check('cached-replay: the TTL check defers to unknown', ttl.status === 'unknown', `${ttl.status} ${ttl.evidence}`)
 }
+{
+  // the parity check compares two usage reports; when neither path discloses usage there is nothing to
+  // reconcile, and reporting fail would dress up "the server is silent" as "the server cheats"
+  const { byId } = await probe('no-usage')
+  const parity = byId.get('billing-path-parity')
+  check('no-usage: billing-path-parity reports unknown, not a verdict', parity.status === 'unknown', `${parity.status} ${parity.evidence}`)
+}
+{
+  // a torn stream has no final usage chunk; the parity probe must not accuse a cut connection of split billing
+  const { byId } = await probe('abort-mid-stream')
+  const parity = byId.get('billing-path-parity')
+  check('abort-mid-stream: billing-path-parity defers to unknown', parity.status === 'unknown', `${parity.status} ${parity.evidence}`)
+}
 for (const [profile, expected] of [
   ['rejects-unknown-fields', 'unknown-field-tolerance'],
   ['rejects-image-parts', 'image-part-accepted'],
@@ -123,6 +137,7 @@ for (const [profile, expected] of [
   ['cached-replay', 'temperature-honoured'],
   ['stream-pads-usage', 'stream-usage-plausible'],
   ['cached-ttl', 'cache-ttl-replay'],
+  ['paths-split-billing', 'billing-path-parity'],
 ]) {
   const { out } = await probe(profile)
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)
