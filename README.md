@@ -155,7 +155,13 @@ because a detector that turns everything red detects nothing.
 
 ```sh
 node tests/xray_test.mjs
+node scripts/mutation-test.mjs   # breaks the checker 21 ways, demands the suite notices
 ```
+
+Green assertions alone do not prove a check can catch anything — they prove they pass today. The mutation
+script takes real semantic flips (a threshold moved, a guard deleted, a mock profile's defect un-planted),
+applies one at a time to a scratch copy, and fails if the suite stays green with the checker deliberately
+broken. Four of the unknown-path assertions in the suite exist only because mutants survived without them.
 
 ## The matrix
 

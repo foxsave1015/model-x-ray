@@ -2,6 +2,23 @@
 
 All notable changes.
 
+## [0.5.1] - 2026-12-19
+
+### Added
+- `scripts/mutation-test.mjs`: 21 semantic flips applied one at a time against a scratch copy of the repo —
+  thresholds moved, guards deleted, verdict branches inverted, mock-profile defects un-planted. The suite
+  must turn red for every one of them; a mutant that survives is a check that cannot detect what it claims
+  to. Wired into CI as its own job (single runner: flipping the same mutants 18 ways across the OS matrix
+  buys nothing), and into `npm run test:mutation`.
+- Four unknown-path assertions in the suite (`stream-usage-plausible` on no-done/no-usage,
+  `temperature-honoured` on swallowed-reasoning, `cache-ttl-replay` deferring on cached-replay). These are
+  not decoration: the first mutation run left four mutants alive precisely on those paths, so the tests
+  grew instead of the mutant list shrinking.
+
+### Notes
+- The cliff evidence assertion was tightened from "names the sizes that broke" to "names the mid-step that
+  broke" — a mutant that skipped the middle probe step used to pass while still printing plausible numbers.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

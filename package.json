@@ -1,6 +1,6 @@
 {
   "name": "model-x-ray",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Detect when an OpenAI-compatible endpoint is not giving you what you paid for: ten reseller probes (renamed models, one backend behind many names, stripped system prompts, padded usage on both sides of the bill including the streaming usage chunk, replay caches with and without a TTL, fake context windows) plus twenty agent-shape checks. Offline-verifiable, stdlib only.",
   "type": "module",
   "main": "xray/core.mjs",
@@ -25,7 +25,8 @@
     "xray": "node xray/core.mjs",
     "mock": "node xray/mock-server.mjs",
     "matrix": "node xray/matrix.mjs",
-    "test:counts": "node scripts/count-checks.mjs"
+    "test:counts": "node scripts/count-checks.mjs",
+    "test:mutation": "node scripts/mutation-test.mjs"
   },
   "engines": {
     "node": ">=18.0.0"

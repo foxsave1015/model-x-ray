@@ -5,12 +5,14 @@ should be able to *show* it, not argue about it.
 
 ## Now
 
-v0.4.0 is merged and released (truncation-signal, PR #8). The stream-parity branch adds the two checks the
-old Next list carried: `stream-usage-plausible` (the final SSE usage chunk audited against the characters
-that actually streamed, proven by the `stream-pads-usage` profile) and `cache-ttl-replay` (identical-then-
-fresh answers with identical usage — a replay cache with a TTL, the shape `temperature-honoured` cannot see —
-proven by the per-request-keyed `cached-ttl` profile). 30 checks, 25 mock profiles, 84 assertions, all green
-on the counter.
+v0.5.0 is merged and released (PR #9): `stream-usage-plausible` (the final SSE usage chunk audited against
+the characters that actually streamed, proven by the `stream-pads-usage` profile) and `cache-ttl-replay`
+(identical-then-fresh answers with identical usage — a replay cache with a TTL, the shape
+`temperature-honoured` cannot see — proven by the per-request-keyed `cached-ttl` profile). 30 checks,
+25 mock profiles, 88 assertions, all green on the counter. The suite got a mutation layer after that:
+`scripts/mutation-test.mjs` flips 21 real behaviours in the checker and the mock catalogue one at a time —
+every flip must turn an assertion red, and four unknown-path assertions were added precisely because
+mutants survived without them. `npm run test:mutation`, wired into CI as its own job.
 - npm is the boring blocker: `npm publish` for 0.2.2 died on `ENEEDAUTH` and stays dead until the account
   owner puts a token somewhere I am allowed to use it. Not a code problem.
 

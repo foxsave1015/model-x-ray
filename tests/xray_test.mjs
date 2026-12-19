@@ -86,9 +86,26 @@ console.log('\n3) unrelated checks must not collide (specificity, not blanket re
   check('broken-index fails exactly one check', failed.length === 1, `failed: ${failed.join(',')}`)
 }
 {
+  const { byId } = await probe('no-done')
+  check('no-done: the stream audit refuses to judge a stream that never closed', byId.get('stream-usage-plausible').status === 'unknown', byId.get('stream-usage-plausible').status)
+}
+{
+  const { byId } = await probe('swallowed-reasoning')
+  check('swallowed-reasoning: the sampling probe degrades to unknown on empty answers', byId.get('temperature-honoured').status === 'unknown', byId.get('temperature-honoured').status)
+}
+{
   const { out } = await probe('no-usage')
   const failed = out.filter(r => r.status === 'fail').map(r => r.id)
   check('no-usage fails only usage-counts', failed.join(',') === 'usage-counts', `failed: ${failed.join(',')}`)
+  // degrade to unknown, not crash past it: with no usage chunk at all the stream audit has nothing to size
+  const streamAudit = out.find(r => r.id === 'stream-usage-plausible')
+  check('no-usage: the stream audit reports unknown instead of guessing', streamAudit.status === 'unknown', `${streamAudit.status} ${streamAudit.evidence}`)
+}
+{
+  // six identical answers forever is temperature-honoured's verdict; the TTL check must defer, not double-bill the finding
+  const { byId } = await probe('cached-replay')
+  const ttl = byId.get('cache-ttl-replay')
+  check('cached-replay: the TTL check defers to unknown', ttl.status === 'unknown', `${ttl.status} ${ttl.evidence}`)
 }
 for (const [profile, expected] of [
   ['rejects-unknown-fields', 'unknown-field-tolerance'],
@@ -128,7 +145,7 @@ for (const [profile, expected] of [
   const withClaim = await probe('context-cliff-8k', { claimContext: 16_000 })
   const cliff = withClaim.byId.get('context-cliff-measured')
   check('with a claimed window the cliff is caught', cliff.status === 'fail', `${cliff.status} ${cliff.evidence}`)
-  check('and the evidence names the sizes that broke', /9600 chars|16000 chars/.test(cliff.evidence), cliff.evidence)
+  check('and the evidence names the mid-step that broke', /9600 chars/.test(cliff.evidence), cliff.evidence)
   const failedClaimed = withClaim.out.filter(r => r.status === 'fail').map(r => r.id).join(',')
   check('the claim does not turn other checks red', failedClaimed === 'context-cliff-measured', `failed: ${failedClaimed}`)
   const cleanCliff = await probe('strict-good', { claimContext: 16_000 })
