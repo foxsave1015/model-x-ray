@@ -16,6 +16,7 @@
 //   fake-ok-error    200 + empty choices on an unknown model            (proxy swallowing upstream errors)
 //   pads-completion-tokens  output tokens padded past the visible answer (invisible chain-of-thought billing reports)
 //   cached-replay    identical answers under any sampling knob          (relay replay-log caching claims)
+//   paths-split-billing  same prompt billed differently per transport   (relay two-books accounting reports)
 //   strict-good      a fully conforming server, the control that must pass
 import http from 'node:http'
 
@@ -123,6 +124,10 @@ const PROFILES = {
   'cached-ttl': {
     about: 'answers repeat for the first four calls (same usage, too), then go fresh: a replay cache with a TTL',
     bug: 'cached-ttl',
+  },
+  'paths-split-billing': {
+    about: 'the same prompt is billed differently on the JSON path and the streaming path: two books, one tokenizer',
+    bug: 'split-billing',
   },
 }
 
@@ -287,12 +292,20 @@ export function createServer(profile = 'strict-good') {
 
     // streaming path
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+    // prompt_tokens on this road are computed exactly like the JSON road, so the only way the two can
+    // disagree is a planted defect — the control must reconcile, and the split-billing profile must not
+    const streamPromptChars = (body.messages ?? []).reduce((sum, m) => sum + String(m?.content ?? '').length, 0)
+    const honestPrompt = Math.max(1, Math.round(streamPromptChars / 3))
+    // inflates-usage pads on both roads, like the real con does: the split-billing profile is the one
+    // where the two paths disagree, and the two defects must not blur into each other
+    const streamPrompt = spec.bug === 'inflates-usage' ? streamPromptChars * 4 : honestPrompt
     // the streaming billing con: the visible deltas stay six characters, the closing chunk reports 300
     // completion tokens — padded but internally consistent, so usage-counts waves it through and only the
     // audit against what actually arrived can see it
     const usage = spec.bug === 'missing-usage' ? undefined
-      : spec.bug === 'stream-pads-completion' ? { prompt_tokens: 11, completion_tokens: 300, total_tokens: 311 }
-        : { prompt_tokens: 11, completion_tokens: 6, total_tokens: 17 }
+      : spec.bug === 'stream-pads-completion' ? { prompt_tokens: streamPrompt, completion_tokens: 300, total_tokens: streamPrompt + 300 }
+        : spec.bug === 'split-billing' ? { prompt_tokens: honestPrompt * 8, completion_tokens: 6, total_tokens: honestPrompt * 8 + 6 }
+          : { prompt_tokens: streamPrompt, completion_tokens: 6, total_tokens: streamPrompt + 6 }
     if (proseInsteadOfCall) {
       sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '我可以直接回答你。' }, finish_reason: 'stop' }] })
       if (usage) sse(res, { usage })

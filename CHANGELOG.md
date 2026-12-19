@@ -2,6 +2,28 @@
 
 All notable changes.
 
+## [0.6.0] - 2026-12-19
+
+### Added
+- `billing-path-parity`: sends one prompt down the JSON road and the same prompt down the SSE road and
+  compares the two `prompt_tokens`. A tokenizer cannot produce two counts for one string, so a split is
+  two books — and relays running two books is exactly the shape that bills the road you audit less.
+  Proven by the `paths-split-billing` mock profile, which answers both paths honestly except for the
+  streaming prompt count, inflated 8x.
+- The streaming path of the mock now computes its `prompt_tokens` the same way the JSON path does
+  (previously a hardcoded 11, which happened to reconcile against a `hi` prompt and would have hidden
+  any drift between the roads). `inflates-usage` pads on both roads so it stays a single-defect profile;
+  `stream-pads-usage` keeps padding only the completion side.
+- Three new suite assertions: the parity check turns red exactly on `paths-split-billing`, and degrades
+  to `unknown` on `no-usage` (nothing to reconcile) and `abort-mid-stream` (no final usage chunk to
+  compare). Five new mutants cover them, including one that un-plants the split itself.
+
+### Notes
+- Counts moved 30→31 checks, 25→26 profiles, 88→93 assertions, 21→26 mutants. README reseller section
+  went from "Seven of the checks" to ten; the two checks the table had been silently missing
+  (`stream-usage-plausible`, `cache-ttl-replay`) are now listed too — they shipped in 0.5.x but the
+  table never caught up.
+
 ## [0.5.1] - 2026-12-19
 
 ### Added

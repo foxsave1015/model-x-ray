@@ -12,7 +12,7 @@ servers and against local inference hosts.
 
 - It does not tell you whether a model is good, safe, or suitable. A server can pass every check here and still
   produce garbage.
-- It does not prove compatibility for your workload. 30 checks cover the shapes that break most often, not
+- It does not prove compatibility for your workload. 31 checks cover the shapes that break most often, not
   the whole surface of a rapidly moving, ambiguously specified API.
 - It does not certify anyone else's software. A `fail` here means "this endpoint answered differently than the
   documented shape on this date, from this network". Servers change; re-run before repeating a finding.
@@ -40,8 +40,9 @@ breaks and gets fixed constantly, which is exactly why the tool exists.
 ## The reseller probes: what they can and cannot show
 
 `response-echoes-model`, `model-names-diverge`, `system-role-honoured`, `needle-recall-exact`,
-`usage-plausible`, `completion-plausible` and `temperature-honoured` look at the transport and the arithmetic,
-not at the weights. A pass means none of the seven cheap forms of cheating were observable in this run; it
+`usage-plausible`, `completion-plausible`, `stream-usage-plausible`, `temperature-honoured`,
+`cache-ttl-replay` and `billing-path-parity` look at the transport and the arithmetic,
+not at the weights. A pass means none of the ten cheap forms of cheating were observable in this run; it
 does not certify that the endpoint serves the model it claims. A fail on `model-names-diverge` means two ids answered with byte-identical content *and* identical
 usage - strong evidence of one backend behind two names, still not proof of which backend.
 

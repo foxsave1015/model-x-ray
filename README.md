@@ -12,8 +12,8 @@ node xray/core.mjs --base-url https://your-relay.example/v1 --model the-id-you-b
 
 It asks the two questions that benchmarks and gateway health checks both skip:
 
-- are you getting the model you paid for — six probes written for reseller tricks
-- does the endpoint behave the way an agent framework silently assumes — 19 more, on tool-call
+- are you getting the model you paid for — eleven probes written for reseller tricks
+- does the endpoint behave the way an agent framework silently assumes — 20 more, on tool-call
   streaming, `tool_choice`, `json_schema`, reasoning separation, usage accounting and error semantics
 
 Not a connectivity test. Not a quality benchmark. Zero dependencies, so it runs on an air-gapped
@@ -44,8 +44,8 @@ pair does that.
 
 A relay that renames your model, maps ten product names onto one backend, drops your system prompt to
 save tokens, truncates the context it advertises, or pads the counts you pay for will answer
-perfectly and still be cheating. Seven of the checks below exist for that case and nothing else; the
-eighth needs you to state the claim being advertised:
+perfectly and still be cheating. Ten of the checks below exist for that case and nothing else; the
+eleventh needs you to state the claim being advertised:
 
 | check | what it proves |
 |---|---|
@@ -55,7 +55,10 @@ eighth needs you to state the claim being advertised:
 | `needle-recall-exact` | a unique code buried mid-prompt comes back verbatim |
 | `usage-plausible` | reported `prompt_tokens` sit in a sane band for the prompt actually sent |
 | `completion-plausible` | reported `completion_tokens` fit the answer that arrived, not an unseen chain of thought |
+| `stream-usage-plausible` | the same audit on the *streaming* usage chunk, which is a separate code path and can bill differently |
 | `temperature-honoured` | six high-temperature calls are not six identical answers (a cached replay bills like a live model) |
+| `cache-ttl-replay` | identical answers that go fresh after a window are a TTL cache being billed per call |
+| `billing-path-parity` | one prompt is billed the same `prompt_tokens` whether it came back as JSON or as SSE — two books per transport means at least one is invented |
 | `context-cliff-measured` | opt-in: `--claim-context 32768` walks the recall probe up through the advertised window and reports the size where the needle stops coming back |
 
 What these deliberately do **not** do: ask the model what model it is. Self-reported identity is not
@@ -147,15 +150,15 @@ None of these are model-quality problems. All of them are invisible until an age
 
 ## Proving the checker proves anything
 
-`xray/mock-server.mjs` ships 25 profiles: one conforming control and 24 planted failure modes, each
-copied from a real report. The suite asserts that the control passes all 29 always-on checks (30 minus the
+`xray/mock-server.mjs` ships 26 profiles: one conforming control and 25 planted failure modes, each
+copied from a real report. The suite asserts that the control passes all 30 always-on checks (31 minus the
 opt-in context cliff), that every bad profile turns
 **exactly** its own check red with a message naming the defect, and that the other checks stay green —
 because a detector that turns everything red detects nothing.
 
 ```sh
 node tests/xray_test.mjs
-node scripts/mutation-test.mjs   # breaks the checker 21 ways, demands the suite notices
+node scripts/mutation-test.mjs   # breaks the checker 26 ways, demands the suite notices
 ```
 
 Green assertions alone do not prove a check can catch anything — they prove they pass today. The mutation

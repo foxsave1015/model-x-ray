@@ -2,7 +2,7 @@
 //
 //   node scripts/mutation-test.mjs
 //
-// 87 green assertions only prove the suite passes today. A check whose logic can be deleted without turning
+// 93 green assertions only prove the suite passes today. A check whose logic can be deleted without turning
 // anything red is decoration. Each mutant below is a real semantic flip taken verbatim from the source —
 // comparison inverted, guard removed, threshold nudged — grouped by which file gets broken. Mock-side flips
 // are cross-validation: if a planted defect stops being planted and no assertion blinks, the profile was
@@ -33,11 +33,16 @@ const MUTATIONS = [
   { group: 'cliff', file: 'xray/core.mjs', find: `Math.floor(claimContext * 0.6)`, replace: `Math.floor(claimContext * 0.9)`, note: 'middle probe step moved past the 8k cliff' },
   { group: 'cliff', file: 'xray/core.mjs', find: `Math.floor(claimContext * 0.6)`, replace: `Math.floor(claimContext * 0.4)`, note: 'middle probe step moved below the 8k cliff' },
   { group: 'cliff', file: 'xray/core.mjs', find: `const ok = status < 400 && text.includes(needle)`, replace: `const ok = status < 400`, note: 'needle content no longer compared' },
-  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `completion_tokens: 300, total_tokens: 311`, replace: `completion_tokens: 6, total_tokens: 17`, note: 'stream pad un-padded — profile no longer expresses the con' },
+  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `completion_tokens: 300, total_tokens: streamPrompt + 300`, replace: `completion_tokens: 6, total_tokens: streamPrompt + 6`, note: 'stream pad un-padded — profile no longer expresses the con' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `hit <= 4 ? '424242'`, replace: `hit <= 2 ? '424242'`, note: 'TTL window shrunk below the checker threshold' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `if (spec.bug === 'cached-replay') answer = '777'`, replace: `if (spec.bug === 'cached-replay') answer = String(3007 + draw++ * 7)`, note: 'replay profile replays fresh numbers' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `spec.bug === 'context-cliff-8k' && promptChars > 8000`, replace: `spec.bug === 'context-cliff-8k' && promptChars > 80000`, note: 'cliff moved beyond every probe size' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `completionTokens = 300`, replace: `completionTokens = 6`, note: 'completion pad removed on the non-streaming path' },
+  { group: 'billing-parity', file: 'xray/core.mjs', find: `if (pu !== suu) return fail`, replace: `if (false) return fail`, note: 'billing-path-parity verdict branch deleted' },
+  { group: 'billing-parity', file: 'xray/core.mjs', find: `if (pu !== suu) return fail`, replace: `if (Math.abs(suu - pu) > pu * 32) return fail`, note: 'comparison loosened until an 8x split still passes' },
+  { group: 'billing-parity', file: 'xray/core.mjs', find: `if (typeof pu !== 'number' || typeof suu !== 'number') return unknown`, replace: `if (false) return unknown`, note: 'silent-endpoint guard removed, absent counts compared as equal' },
+  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `spec.bug === 'split-billing' ? { prompt_tokens: honestPrompt * 8,`, replace: `spec.bug === 'split-billing' ? { prompt_tokens: honestPrompt,`, note: 'split-billing profile un-split — the con it plants is gone' },
+  { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `spec.bug === 'inflates-usage' ? streamPromptChars * 4 : honestPrompt`, replace: `spec.bug === 'inflates-usage' ? honestPrompt : honestPrompt`, note: 'inflation dropped on the streaming road only — the two paths drift apart' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `answer = spec.bug === 'system-stripped' ? 'pong' : 'ZQX-7731'`, replace: `answer = spec.bug === 'system-stripped' ? 'ZQX-7731' : 'pong'`, note: 'system-strip profile swapped with the control' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `spec.bug === 'inflates-usage' ? promptChars * 4`, replace: `spec.bug === 'inflates-usage' ? promptChars`, note: 'inflated usage no longer inflated' },
 ]
