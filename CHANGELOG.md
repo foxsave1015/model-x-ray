@@ -2,6 +2,32 @@
 
 All notable changes.
 
+## [0.7.1] - 2026-12-20
+
+### Changed
+- `billing-path-parity` no longer convicts a one- or two-token prompt-side tick. Some gateways count the
+  SSE `role` delta on one road only — that accounting is honest, and the roadmap had been waiting for a
+  report before deciding a tolerance. An audit pass named exactly this false-positive shape; the ceiling
+  is two tokens, the drift is always shown in the evidence (`unknown`, never a silent pass), and anything
+  past it still fails. The output side keeps zero tolerance: the same visible answer cannot honestly carry
+  two completion bills, which is what `paths-split-completion` plants (+1) and still catches.
+- `model-names-diverge` reads the id family before calling a swap. A dated snapshot or preview suffix on
+  the same base name (`gpt-4o` vs `gpt-4o-2024-08-06`) is a legitimate alias for one backend; identical
+  answers there are now `unknown` with the family named in the evidence. Distinct product names —
+  including size suffixes like `mini` — stay convictable.
+
+### Added
+- Three restraint profiles: `paths-tick-billing` (the stream bills one prompt token more, nothing fails),
+  `alias-snapshot-backend` (the second listed id is a dated snapshot, nothing fails) and
+  `alias-preview-backend` (a `-preview` tag on the same base — the alias rule covers preview tags, not just
+  dates). Seven new mutants cover the tolerance ceiling, the tick disclosure, the alias guard, the
+  preview suffix and the profiles; all killed.
+
+### Notes
+- Counts moved 116→125 assertions, 31→34 profiles, 43→50 mutants; checks stay 34. The trigger was an
+  external audit that named both false-positive shapes — no live relay measurement sits behind the
+  tolerance yet, so it is a ceiling chosen from the reported mechanism, not from a sighting.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

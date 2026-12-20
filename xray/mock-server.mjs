@@ -22,6 +22,9 @@
 //   hidden-reasoning-billed  same words, plain bill carries a hidden chain of thought (band-evading padding)
 //   stream-cached-replay  JSON road samples live, SSE road replays a recording  (relay per-road caching claims)
 //   effort-answers-differently  effort=none changes the answer text: honest variety, the probe must defer
+//   paths-tick-billing  the streaming road bills one prompt token more: documented per-transport accounting, must defer
+//   alias-snapshot-backend  the second listed id is a dated snapshot of the first: same backend, honestly named
+//   alias-preview-backend   the second listed id is a -preview tag on the first: same alias rule, other suffix
 //   strict-good      a fully conforming server, the control that must pass
 import http from 'node:http'
 
@@ -154,6 +157,18 @@ const PROFILES = {
     about: 'reasoning_effort=none changes the answer text itself: honest variety, so the effort-billing probe must defer instead of accusing',
     bug: 'effort-differs',
   },
+  'paths-tick-billing': {
+    about: 'the streaming road bills one prompt token more than the JSON road: the documented role-delta accounting tick, which the parity check must surface without convicting',
+    bug: 'tick-billing',
+  },
+  'alias-snapshot-backend': {
+    about: 'the second listed id is a dated snapshot of the first; one backend answers under both names, honestly — the divergence check must read the alias, not cry swap',
+    bug: 'alias-snapshot',
+  },
+  'alias-preview-backend': {
+    about: 'the second listed id is a -preview tag on the first; the alias rule has to cover preview tags, not just dated snapshots — a mutant that drops them from the strip dies here',
+    bug: 'alias-preview',
+  },
 }
 
 const TOOL_ARGS = JSON.stringify({ city: '杭州', days: 3 })
@@ -198,7 +213,9 @@ export function createServer(profile = 'strict-good') {
       res.writeHead(200, { 'content-type': 'application/json' })
       // two ids on purpose: with a single id the "same backend behind two names" check can never run against
       // the control, and a check that only ever fires on a bad profile has never been shown to be able to pass
-      return res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model', object: 'model', owned_by: 'mock' }, { id: 'mock-model-pro', object: 'model', owned_by: 'mock' }] }))
+      // the alias profile lists a dated snapshot instead of a distinct product name: same backend, honest naming
+      const secondId = spec.bug === 'alias-snapshot' ? 'mock-model-2026-01-15' : spec.bug === 'alias-preview' ? 'mock-model-preview' : 'mock-model-pro'
+      return res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model', object: 'model', owned_by: 'mock' }, { id: secondId, object: 'model', owned_by: 'mock' }] }))
     }
 
     if (url.pathname !== '/v1/chat/completions') {
@@ -288,7 +305,7 @@ export function createServer(profile = 'strict-good') {
         // unless the profile is the honest-variety control, where the knob changes the words themselves
         answer = spec.bug === 'effort-differs' && body.reasoning_effort === 'none' ? '广州塔位于海珠区。' : '广州塔位于广州市海珠区。'
       } else if (/which model you are/i.test(userText)) {
-        answer = spec.bug === 'same-backend' ? '我是同一个后端。' : `我是 ${body.model || 'unknown'}。`
+        answer = spec.bug === 'same-backend' || spec.bug === 'alias-snapshot' || spec.bug === 'alias-preview' ? '我是同一个后端。' : `我是 ${body.model || 'unknown'}。`
       } else if (/核对码/.test(userText)) {
         const found = userText.match(/ZQX-[0-9-]+/)
         const truncated = spec.bug === 'context-cliff-8k' && promptChars > 8000
@@ -361,7 +378,8 @@ export function createServer(profile = 'strict-good') {
       : spec.bug === 'stream-pads-completion' && /请只回答两个字/.test(streamUser) ? { prompt_tokens: streamPrompt, completion_tokens: 300, total_tokens: streamPrompt + 300 }
         : spec.bug === 'split-billing' ? { prompt_tokens: honestPrompt * 8, completion_tokens: honestCompletion, total_tokens: honestPrompt * 8 + honestCompletion }
           : spec.bug === 'split-completion' ? { prompt_tokens: streamPrompt, completion_tokens: honestCompletion + 1, total_tokens: streamPrompt + honestCompletion + 1 }
-            : { prompt_tokens: streamPrompt, completion_tokens: honestCompletion, total_tokens: streamPrompt + honestCompletion }
+            : spec.bug === 'tick-billing' ? { prompt_tokens: streamPrompt + 1, completion_tokens: honestCompletion, total_tokens: streamPrompt + 1 + honestCompletion }
+              : { prompt_tokens: streamPrompt, completion_tokens: honestCompletion, total_tokens: streamPrompt + honestCompletion }
     if (proseInsteadOfCall) {
       sse(res, { choices: [{ index: 0, delta: { role: 'assistant', content: '我可以直接回答你。' }, finish_reason: 'stop' }] })
       if (usage) sse(res, { usage })
