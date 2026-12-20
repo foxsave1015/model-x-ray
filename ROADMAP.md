@@ -14,9 +14,13 @@ and `stream-cached-replay` plants it on the streaming road only — the JSON che
 same profile, which is the point. Restraint is tested as hard as suspicion: honest variety gets
 unknown (`effort-answers-differently`), prose answers are not convicted as replay.
 
+v0.7.1 is the restraint patch an external audit asked for: the parity check surfaces a one-or-two-token
+prompt-side tick as unknown instead of convicting it, and `model-names-diverge` reads a dated-snapshot
+alias family before calling a swap. Three honest-behaviour profiles pin the stand-downs, one per shape.
+
 The 0.6.x pair is still underneath: `billing-path-parity` and `billing-output-parity` cross-read the
-two transports, deferring when the roads answer different text. 34 checks, 31 mock profiles,
-116 assertions, all green on the counter, and 43 mutants all killed in the mutation layer
+two transports, deferring when the roads answer different text. 34 checks, 34 mock profiles,
+125 assertions, all green on the counter, and 50 mutants all killed in the mutation layer
 (`npm run test:mutation`, wired into CI as its own job).
 - npm is the boring blocker: `npm publish` for 0.2.2 died on `ENEEDAUTH` and stays dead until the account
   owner puts a token somewhere I am allowed to use it. Not a code problem.
@@ -42,10 +46,14 @@ two transports, deferring when the roads answer different text. 34 checks, 31 mo
   relay is exactly who should send the output.
 - **More reports, more profiles.** Every check in here started as someone else's bug report. When new ones
   show up in the wild (index bugs are apparently seasonal), transcribe them as profiles first, checks second.
-- **First real 8x split sighting vs. false-positive watch.** `billing-path-parity` hardcodes no ratio band:
-  any difference is a fail. If honest hosts turn up with legitimately path-dependent accounting (some
-  gateways count the SSE `role` delta differently), the check gets a documented tolerance — decided by a
-  real report, not by guessing.
+- ~~**First real 8x split sighting vs. false-positive watch.**~~ Settled in 0.7.1, with a caveat: the trigger
+  was an audit naming the false-positive shape, not a live relay sighting. The tolerance is a two-token
+  ceiling on the prompt side only, chosen from the reported mechanism (SSE role-delta accounting); the
+  output side stays at zero. A real run that disagrees with the ceiling reopens this.
+- **Alias mappings beyond the suffix shape.** `model-names-diverge` reads dated-snapshot and preview
+  suffixes as one family. Vendor-prefixed aliases (`vendor/model` vs `model`) are not recognised yet —
+  deliberately, until a report shows the shape; widening the family rule by guessing is how honestly
+  distinct models get waved through.
 
 ## Not doing
 

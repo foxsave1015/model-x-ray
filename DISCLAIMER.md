@@ -44,8 +44,12 @@ breaks and gets fixed constantly, which is exactly why the tool exists.
 `cache-ttl-replay`, `billing-path-parity`, `billing-output-parity`, `reasoning-effort-billed` and
 `stream-replay-detected` look at the transport and the arithmetic,
 not at the weights. A pass means none of the thirteen cheap forms of cheating were observable in this run; it
-does not certify that the endpoint serves the model it claims. A fail on `model-names-diverge` means two ids answered with byte-identical content *and* identical
-usage - strong evidence of one backend behind two names, still not proof of which backend.
+does not certify that the endpoint serves the model it claims. A fail on `model-names-diverge` means two ids with distinct product names answered with
+byte-identical content *and* identical usage - strong evidence of one backend behind two names, still not
+proof of which backend. A dated snapshot or preview suffix on the same base name is read as an alias
+family and reported unknown instead. `billing-path-parity` tolerates a prompt-side drift of at most two
+tokens between transports (some gateways count the SSE role delta on one road); the drift is always shown
+in the evidence, and the output side has no tolerance at all.
 
 `needle-recall-exact` and `context-cliff-measured` measure degradation against a stated window. The model
 itself can fail to copy a code it was shown, especially at the far end of a long context, so a failure is a

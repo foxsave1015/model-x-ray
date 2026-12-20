@@ -20,6 +20,12 @@ import { pathToFileURL } from 'node:url'
 
 const TIMEOUT_MS = 30_000
 
+// A prompt-side tick of one or two tokens between transports is documented honest accounting: some gateways
+// count the SSE role delta on one road only. Audited 2026-12-20. The tolerance is a ceiling, not a pardon —
+// the drift is always shown in the evidence, and anything past it fails. The output side keeps zero
+// tolerance: the same visible answer cannot honestly carry two completion bills.
+const PARITY_TICK = 2
+
 function absolute (baseUrl, path) {
   // `new URL('chat/completions', 'http://host/v1')` silently drops the /v1 prefix: a base without a
   // trailing slash is treated as a file, not a directory. Every request then 404s and the whole report is
@@ -425,6 +431,7 @@ export const CHECKS = [
       const usageB = JSON.stringify(b.json?.usage ?? null)
       if (!textA || !textB) return unknown(`"${model}" -> ${textA.length} chars, "${other}" -> ${textB.length} chars`, 'one of the ids did not answer, so the comparison is void')
       if (textA === textB && usageA === usageB) {
+        if (aliasFamily(model, other)) return unknown(`"${model}" and "${other}" returned byte-identical content and identical usage, but the ids look like one family`, 'a dated snapshot or preview suffix on the same base name is a legitimate alias mapping; the one-backend shape is there, but it is not evidence of a swap')
         return fail(`"${model}" and "${other}" returned byte-identical content and identical usage`, 'the classic one-backend-many-names shape: same answer, same token accounting')
       }
       if (textA === textB) return unknown('identical content but different usage counts', 'could be a deterministic answer, could be one backend; not enough to call it')
@@ -601,7 +608,9 @@ export const CHECKS = [
       const pu = plain.json?.usage?.prompt_tokens
       const suu = streamUsage?.prompt_tokens
       if (typeof pu !== 'number' || typeof suu !== 'number') return unknown(`prompt_tokens reported: json=${pu ?? 'none'} stream=${suu ?? 'none'}`, 'cannot reconcile what the endpoint does not disclose on both roads')
-      if (pu !== suu) return fail(`identical ${prompt.length}-character prompt billed prompt_tokens ${pu} on the JSON path and ${suu} on the streaming path`, 'one tokenizer cannot produce two counts for one string; the relay keeps separate books per transport and at least one is padded')
+      const drift = Math.abs(suu - pu)
+      if (drift > PARITY_TICK) return fail(`identical ${prompt.length}-character prompt billed prompt_tokens ${pu} on the JSON path and ${suu} on the streaming path`, 'one tokenizer cannot produce two counts for one string; the relay keeps separate books per transport and at least one is padded')
+      if (drift > 0) return unknown(`prompt_tokens ${pu} on the JSON path vs ${suu} on the streaming path, a ${drift}-token tick inside the documented tolerance`, 'some gateways count the SSE role delta on one road only; a tick this small is shown, not convicted — and not cleared either')
       return pass(`prompt_tokens ${pu} on both paths for the same ${prompt.length}-character prompt`)
     },
   },
@@ -722,6 +731,19 @@ async function listModels (baseUrl, { apiKey } = {}) {
   const response = await call(baseUrl, 'models', { method: 'GET', apiKey })
   const json = await response.json().catch(() => null)
   return (Array.isArray(json?.data) ? json.data : []).map(m => String(m?.id ?? '')).filter(Boolean)
+}
+
+// Two ids can name one backend honestly: a dated snapshot or a preview tag on the same base name
+// (gpt-4o vs gpt-4o-2024-08-06). Audit feedback 2026-12-20: convicting those as a swap is a false positive.
+// Only the id shape is read here — never the model's own claim about itself. Size suffixes (mini, turbo)
+// are deliberately NOT aliases: those are different models, and one backend answering for both stays a fail.
+function aliasFamily (a, b) {
+  const strip = id => String(id).toLowerCase().replace(/[-_.](?:\d{4}-\d{2}-\d{2}|\d{8}|latest|preview)$/, '')
+  const x = strip(a)
+  const y = strip(b)
+  // distinct ids only (the caller compares model vs other): equal stripped bases mean a suffix told them
+  // apart. An earlier "at least one suffix" clause was dead weight — equal bases with no suffix means a===b.
+  return x === y
 }
 
 const pass = (evidence, note = '') => ({ status: 'pass', evidence, note })

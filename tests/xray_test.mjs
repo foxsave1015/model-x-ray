@@ -215,6 +215,36 @@ for (const [profile, expected] of [
   const failed = out.filter(r => r.status === 'fail').map(r => r.id).sort().join(',')
   check('abort-mid-stream fails exactly the three affected checks', failed === 'stream-abort-visible,stream-deltas,usage-counts', `failed: ${failed}`)
 }
+{
+  // the documented per-transport tick: one prompt token of drift is surfaced, not convicted. Passing it
+  // silently would be the other lie — the evidence must carry both counts.
+  const { out: rows, byId } = await probe('paths-tick-billing')
+  const parity = byId.get('billing-path-parity')
+  check('paths-tick-billing: billing-path-parity reads a one-token tick as unknown, not a split', parity.status === 'unknown', `${parity.status} ${parity.evidence}`)
+  check('paths-tick-billing: the evidence carries both counts and the tick', /1-token tick/.test(parity.evidence) && /vs/.test(parity.evidence), parity.evidence)
+  const failed = rows.filter(r => r.status === 'fail').map(r => r.id)
+  check('paths-tick-billing fails no checks', failed.length === 0, `failed: ${failed.join(',')}`)
+}
+{
+  // a dated snapshot of the same base name is one backend honestly named. The shape is identical to the
+  // one-backend con; only the id family tells them apart, and convicting an alias is a false positive.
+  const { out: rows, byId } = await probe('alias-snapshot-backend')
+  const diverge = byId.get('model-names-diverge')
+  check('alias-snapshot-backend: model-names-diverge reads the alias family as unknown, not a swap', diverge.status === 'unknown', `${diverge.status} ${diverge.evidence}`)
+  check('alias-snapshot-backend: the evidence names the family, not a conviction', /one family/.test(diverge.evidence), diverge.evidence)
+  const failed = rows.filter(r => r.status === 'fail').map(r => r.id)
+  check('alias-snapshot-backend fails no checks', failed.length === 0, `failed: ${failed.join(',')}`)
+}
+{
+  // the alias rule promises preview tags too, not just dated snapshots. A strip regex that quietly drops
+  // them would convict this honest pair — the profile exists so that regression has somewhere to die.
+  const { out: rows, byId } = await probe('alias-preview-backend')
+  const diverge = byId.get('model-names-diverge')
+  check('alias-preview-backend: a -preview tag on the same base reads as unknown, not a swap', diverge.status === 'unknown', `${diverge.status} ${diverge.evidence}`)
+  check('alias-preview-backend: the evidence names the family', /one family/.test(diverge.evidence), diverge.evidence)
+  const failed = rows.filter(r => r.status === 'fail').map(r => r.id)
+  check('alias-preview-backend fails no checks', failed.length === 0, `failed: ${failed.join(',')}`)
+}
 
 {
   // the cliff profile is only visible when the operator states the advertised window: without a claim the

@@ -2,7 +2,7 @@
 //
 //   node scripts/mutation-test.mjs
 //
-// 116 green assertions only prove the suite passes today. A check whose logic can be deleted without turning
+// 125 green assertions only prove the suite passes today. A check whose logic can be deleted without turning
 // anything red is decoration. Each mutant below is a real semantic flip taken verbatim from the source —
 // comparison inverted, guard removed, threshold nudged — grouped by which file gets broken. Mock-side flips
 // are cross-validation: if a planted defect stops being planted and no assertion blinks, the profile was
@@ -38,8 +38,8 @@ const MUTATIONS = [
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `if (spec.bug === 'cached-replay') answer = '777'`, replace: `if (spec.bug === 'cached-replay') answer = String(3007 + draw++ * 7)`, note: 'replay profile replays fresh numbers' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `spec.bug === 'context-cliff-8k' && promptChars > 8000`, replace: `spec.bug === 'context-cliff-8k' && promptChars > 80000`, note: 'cliff moved beyond every probe size' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `completionTokens = 300`, replace: `completionTokens = 6`, note: 'completion pad removed on the non-streaming path' },
-  { group: 'billing-parity', file: 'xray/core.mjs', find: `if (pu !== suu) return fail`, replace: `if (false) return fail`, note: 'billing-path-parity verdict branch deleted' },
-  { group: 'billing-parity', file: 'xray/core.mjs', find: `if (pu !== suu) return fail`, replace: `if (Math.abs(suu - pu) > pu * 32) return fail`, note: 'comparison loosened until an 8x split still passes' },
+  { group: 'billing-parity', file: 'xray/core.mjs', find: `if (drift > PARITY_TICK) return fail`, replace: `if (false) return fail`, note: 'billing-path-parity verdict branch deleted' },
+  { group: 'billing-parity', file: 'xray/core.mjs', find: `if (drift > PARITY_TICK) return fail`, replace: `if (drift > pu * 32) return fail`, note: 'comparison loosened until an 8x split still passes' },
   { group: 'billing-parity', file: 'xray/core.mjs', find: `if (typeof pu !== 'number' || typeof suu !== 'number') return unknown`, replace: `if (false) return unknown`, note: 'silent-endpoint guard removed, absent counts compared as equal' },
   { group: 'billing-parity', file: 'xray/core.mjs', find: `if (cu !== scu) return fail`, replace: `if (false) return fail`, note: 'billing-output-parity verdict branch deleted' },
   { group: 'billing-parity', file: 'xray/core.mjs', find: `if (cu !== scu) return fail`, replace: `if (Math.abs(scu - cu) > 2) return fail`, note: 'output comparison loosened so a small per-road pad slips through' },
@@ -62,6 +62,13 @@ const MUTATIONS = [
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `completionTokens = body.reasoning_effort === 'none' ? Math.max(1, Math.round(answer.length / 2)) : answer.length * 2`, replace: `completionTokens = Math.max(1, Math.round(answer.length / 2))`, note: 'hidden-reasoning profile bills both calls alike — the differential con is gone' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `answer = spec.bug === 'effort-differs' && body.reasoning_effort === 'none' ? '广州塔位于海珠区。' : '广州塔位于广州市海珠区。'`, replace: `answer = '广州塔位于广州市海珠区。'`, note: 'effort-variety control stops varying — honest-variety coverage lost' },
   { group: 'profile-cross', file: 'xray/mock-server.mjs', find: `const streamSix = String(100001 + draw++ * 7)`, replace: `const streamSix = '888888'`, note: 'honest streams replay a constant — every control falsely accused' },
+  { group: 'parity-tick', file: 'xray/core.mjs', find: `if (drift > PARITY_TICK) return fail`, replace: `if (drift > 0) return fail`, note: 'tolerance removed — the documented one-token tick convicted as a split' },
+  { group: 'parity-tick', file: 'xray/core.mjs', find: `if (drift > 0) return unknown`, replace: `if (false) return unknown`, note: 'tick disclosure deleted — a per-road drift passes silently as equal' },
+  { group: 'parity-tick', file: 'xray/core.mjs', find: `const PARITY_TICK = 2`, replace: `const PARITY_TICK = 1000`, note: 'tolerance widened until the planted 8x split hides inside it' },
+  { group: 'parity-tick', file: 'xray/mock-server.mjs', find: `spec.bug === 'tick-billing' ? { prompt_tokens: streamPrompt + 1,`, replace: `spec.bug === 'tick-billing' ? { prompt_tokens: streamPrompt,`, note: 'tick profile un-ticked — the honest-drift coverage it plants is gone' },
+  { group: 'alias-family', file: 'xray/core.mjs', find: `if (aliasFamily(model, other)) return unknown`, replace: `if (false) return unknown`, note: 'alias guard deleted — a dated snapshot pair convicted as a swap' },
+  { group: 'alias-family', file: 'xray/core.mjs', find: `const strip = id => String(id).toLowerCase().replace(/[-_.](?:\\d{4}-\\d{2}-\\d{2}|\\d{8}|latest|preview)$/, '')`, replace: `const strip = id => String(id).toLowerCase().replace(/[-_.](?:\\d{4}-\\d{2}-\\d{2}|\\d{8})$/, '')`, note: 'latest/preview tags dropped from the alias strip — a preview alias convicted as a swap' },
+  { group: 'alias-family', file: 'xray/mock-server.mjs', find: `spec.bug === 'alias-snapshot' ? 'mock-model-2026-01-15' :`, replace: `spec.bug === 'alias-snapshot' ? 'mock-model-pro' :`, note: 'alias profile lists a distinct product name — the family it plants is gone' },
 ]
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xray-mut-'))
