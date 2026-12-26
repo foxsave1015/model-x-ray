@@ -26,7 +26,10 @@ if (suite.status !== 0) problems.push('the suite exited non-zero')
 // Any "<n> checks" in prose must equal either the runner's check count or the suite's assertion count.
 // Two allowed values, both measured. Everything else is a stale number.
 const CLAIM = /(\d{1,4})\s+(?:offline\s+|conformance\s+)?checks/gi
-const DOCS = ['README.md', 'DISCLAIMER.md', 'docs/findings.md']
+// README.zh-CN.md is in the list because it is not a translation footnote: it is the first thing a
+// Chinese-speaking operator reads, and it carries the same counts. Excluding it is how a second copy of
+// every number drifts out of agreement with the first.
+const DOCS = ['README.md', 'README.zh-CN.md', 'DISCLAIMER.md', 'docs/findings.md']
 for (const file of DOCS) {
   let text
   try { text = readFileSync(path.join(ROOT, file), 'utf8') } catch { continue }
