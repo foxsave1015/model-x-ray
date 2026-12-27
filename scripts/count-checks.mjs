@@ -4,7 +4,7 @@
 //
 // Both sibling repositories published stale totals for days — one of them understated its own suite by a
 // whole file. So no number in this repository is allowed to survive without something re-deriving it.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,6 +22,34 @@ console.log(`suite assertions: ${suiteChecks} ok, ${suiteFailed} failed (exit ${
 const problems = []
 if (suiteFailed) problems.push(`the suite has ${suiteFailed} failing assertions`)
 if (suite.status !== 0) problems.push('the suite exited non-zero')
+
+// Every test file on disk must be *executed* by a CI step, not just parsed by the syntax-check wildcard.
+// A suite that exists and passes locally while the pipeline never runs it is coverage the README promises
+// and the build does not measure — the sibling repository lost 30 tests that way, and its counterpart
+// gained an unwired suite the very week it was added. This script is itself a CI step, so the guard here
+// can never silently drift out of the pipeline the way a standalone checker could.
+const ciWiring = (() => {
+  try {
+    return readdirSync(path.join(ROOT, '.github', 'workflows'))
+      .filter(name => name.endsWith('.yml') || name.endsWith('.yaml'))
+      .map(name => readFileSync(path.join(ROOT, '.github', 'workflows', name), 'utf8'))
+      .join('\n')
+      .split(path.sep).join('/') // suites() spells paths with backslashes on Windows; workflows use forward slashes
+  } catch {
+    return null // no workflows to check: not this script's place to report a missing directory
+  }
+})()
+if (ciWiring !== null) {
+  const testFiles = readdirSync(path.join(ROOT, 'tests'))
+    .filter(name => name.endsWith('.mjs') || name.endsWith('.js'))
+    .map(name => 'tests/' + name)
+  for (const file of testFiles) {
+    // node tests/xray_test.mjs | node tests/xray_test.mjs arg | ./tests/... : the step must *run* the file.
+    // A file mentioned only inside a `node --check` loop does not count — parsing is not executing.
+    const executed = new RegExp(`node[^\\n]*\\b${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(ciWiring)
+    if (!executed) problems.push(`${file} exists on disk but no CI step executes it (the syntax-check wildcard only parses files)`)
+  }
+}
 
 // Any "<n> checks" in prose must equal either the runner's check count or the suite's assertion count.
 // Two allowed values, both measured. Everything else is a stale number.
